@@ -13,15 +13,21 @@
   "files": [
     "dist/lib/",
     "README.md",
+    "RELEASE.md",
     "LICENSE"
   ],
   "engines": {
     "node": ">=24"
   },
   "scripts": {
+    "verify": "npm run typecheck && npm test && npm run build && npm run smoke:service && npm run smoke:package && npm audit --audit-level=moderate",
+    "smoke:package": "node scripts/smoke-package.mjs",
     "dev": "node scripts/dev.mjs",
-    "start": "node src/server/index.ts",
-    "build": "npm run build:lib && vite build",
+    "start": "node dist/server/index.mjs",
+    "build": "npm run build:lib && vite build && npm run build:service",
+    "build:service": "esbuild index=src/server/production.ts scripts/snapshot.mjs --bundle --platform=node --target=node24 --format=esm --entry-names=[name] --out-extension:.js=.mjs --outdir=dist/server",
+    "smoke:service": "node scripts/smoke-service.mjs",
+    "snapshot": "node scripts/snapshot.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
     "build:lib": "tsc -p tsconfig.build.json",
@@ -33,6 +39,7 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.4.1",
+    "esbuild": "0.25.12",
     "hono": "^4.7.10",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

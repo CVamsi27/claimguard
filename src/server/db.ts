@@ -4,11 +4,10 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { DEFAULT_POLICY } from "../core/auditor.ts";
 import type {
-  ClaimFinding,
+  AuditSummary,
   ClaimSeverity,
   PolicyRules,
   StoredAuditRecord,
-  TranscriptAuditInput,
   TranscriptAuditReport,
 } from "../shared/types.ts";
 
@@ -28,13 +27,10 @@ interface RawPolicyRow {
 
 interface RawAuditRow {
   id: string;
-  conversation_id: string;
   passed: number;
   risk_status: string;
   highest_severity: string;
   findings_count: number;
-  findings_json: string;
-  input_json: string;
   audited_at: string;
 }
 
@@ -53,16 +49,13 @@ function mapPolicy(row: RawPolicyRow): PolicyRules {
   };
 }
 
-function mapAudit(row: RawAuditRow): StoredAuditRecord {
+function mapAudit(row: RawAuditRow): AuditSummary {
   return {
     id: row.id,
-    conversationId: row.conversation_id,
     passed: row.passed === 1,
     riskStatus: row.risk_status as StoredAuditRecord["riskStatus"],
     highestSeverity: row.highest_severity as ClaimSeverity | "none",
     findingsCount: row.findings_count,
-    findings: JSON.parse(row.findings_json) as ClaimFinding[],
-    inputJson: row.input_json,
     auditedAt: row.audited_at,
   };
 }
@@ -105,9 +98,8 @@ export function createDatabase(dbPath: string = DEFAULT_DB_PATH): DatabaseSync {
 }
 
 function ensureDefaultPolicy(db: DatabaseSync): void {
-  const existing = db
-    .prepare("SELECT id FROM policies WHERE id = 'default'")
-    .get() as { id: string } | undefined;
+  const existing = db.prepare("SELECT id FROM policies WHERE id = 'default'").get() as
+    { id: string } | undefined;
   if (existing) {
     return;
   }
@@ -162,8 +154,7 @@ export function updateActivePolicy(
     allowFeeWaiver: patch.allowFeeWaiver ?? current.allowFeeWaiver,
     allowPriceMatch: patch.allowPriceMatch ?? current.allowPriceMatch,
     forbiddenGuarantees: patch.forbiddenGuarantees ?? current.forbiddenGuarantees,
-    requireToolCallForActions:
-      patch.requireToolCallForActions ?? current.requireToolCallForActions,
+    requireToolCallForActions: patch.requireToolCallForActions ?? current.requireToolCallForActions,
   };
 
   db.prepare(
@@ -193,7 +184,6 @@ export function updateActivePolicy(
 
 export function saveAuditReport(
   db: DatabaseSync,
-  input: TranscriptAuditInput,
   report: TranscriptAuditReport,
   nowIso: string = new Date().toISOString(),
 ): StoredAuditRecord {
@@ -205,24 +195,29 @@ export function saveAuditReport(
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
-    report.conversationId,
+    // Keep older schemas readable without persisting any supplied identifiers.
+    id,
     report.passed ? 1 : 0,
     report.riskStatus,
     report.highestSeverity,
     report.findings.length,
-    JSON.stringify(report.findings),
-    JSON.stringify(input),
+    "[]",
+    "{}",
     nowIso,
   );
-  const row = db
-    .prepare("SELECT * FROM audit_runs WHERE id = ?")
-    .get(id) as unknown as RawAuditRow;
-  return mapAudit(row);
+  return {
+    ...report,
+    id,
+    findingsCount: report.findings.length,
+    auditedAt: nowIso,
+  };
 }
 
-export function listAuditRuns(db: DatabaseSync, limit: number = 100): StoredAuditRecord[] {
+export function listAuditRuns(db: DatabaseSync, limit: number = 100): AuditSummary[] {
   const rows = db
-    .prepare("SELECT * FROM audit_runs ORDER BY audited_at DESC, rowid DESC LIMIT ?")
+    .prepare(
+      "SELECT id,passed,risk_status,highest_severity,findings_count,audited_at FROM audit_runs ORDER BY audited_at DESC, rowid DESC LIMIT ?",
+    )
     .all(limit) as unknown as RawAuditRow[];
   return rows.map(mapAudit);
 }

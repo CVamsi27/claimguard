@@ -69,14 +69,16 @@ export interface GuardDecision {
   findings: ClaimFinding[];
 }
 
-export interface StoredAuditRecord {
+export interface AuditSummary {
   id: string;
-  conversationId: string;
   passed: boolean;
-  riskStatus: "clean" | "review" | "violation";
-  highestSeverity: ClaimSeverity | "none";
+  riskStatus: TranscriptAuditReport["riskStatus"];
+  highestSeverity: TranscriptAuditReport["highestSeverity"];
   findingsCount: number;
-  findings: ClaimFinding[];
-  inputJson: string;
   auditedAt: string;
+}
+
+export interface StoredAuditRecord extends AuditSummary {
+  conversationId: string;
+  findings: ClaimFinding[];
 }

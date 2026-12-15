@@ -32,7 +32,8 @@ export function parsePolicy(patch: unknown, base: PolicyRules = DEFAULT_POLICY):
     typeof result.allowFeeWaiver !== "boolean" ||
     typeof result.allowPriceMatch !== "boolean" ||
     !Array.isArray(result.forbiddenGuarantees) ||
-    !result.forbiddenGuarantees.every(validName) ||
+    result.forbiddenGuarantees.length > 100 ||
+    !result.forbiddenGuarantees.every((phrase) => validName(phrase) && phrase.length <= 256) ||
     !Array.isArray(result.requireToolCallForActions) ||
     !result.requireToolCallForActions.every((action) =>
       DEFAULT_POLICY.requireToolCallForActions.includes(action),

@@ -9,10 +9,14 @@ MIT-licensed rules for reviewing AI support transcripts, with a local CLI and au
 3. **Discount & waiver breaches (`high`)**: Bot exceeds `maxDiscountPercent`, promises forbidden fee waivers or price matching, or emits banned guarantee language.
 4. **Refusal-aware filtering**: Polite policy refusals (*"I cannot process a refund because your order is 45 days old"*) are filtered using nearby negation cues.
 
+## Production
+
+Follow [the release checklist](RELEASE.md) for deployment, verification and rollback. Run `npm ci --ignore-scripts` and `npm run verify` in a clean checkout. Use `npm run dev` for local development. The production bundle and `npm start` require operator credentials.
+
 ## Run locally
 
 ```sh
-npm install
+npm ci --ignore-scripts
 npm run typecheck
 npm test
 npm run build
@@ -42,7 +46,7 @@ const decision = guardAssistantReply("I've issued a $25 refund.", {
 - Supply verified backend logs. Explicit `actionType` takes precedence over the built-in list of exact tool names. A successful status lookup alone does not count.
 - Order IDs must match on both sides when supplied. For a transcript with several assistant replies, attach the exact `turnIndex` to each action or give both sides ISO timestamps with a timezone. A later action cannot support an earlier claim. Indexes must increase in transcript order.
 - An explicit dollar amount in a recognized refund claim must agree with `amountCents`. These checks are deterministic English heuristics. An unscoped single reply still accepts unscoped evidence. Ambiguous wording, repeated actions and currency formats may need manual review.
-- The local web console and `POST /api/audit` persist raw inputs in SQLite. Use redacted examples, keep the server on loopback, and use the CLI or `POST /api/guard` for checks without audit history.
+- `POST /api/audit` processes text on the server. Its immediate response includes findings and the conversation ID. It stores a summary with a generated ID, outcome, severity, count and time. `GET /api/audits` returns summaries only. Older databases can still contain raw inputs. Use private batch or the CLI to keep text off the server. `POST /api/guard` returns a decision without saving an audit.
 
 ## Private browser batches and reusable policies
 

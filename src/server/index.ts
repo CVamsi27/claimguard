@@ -1,13 +1,13 @@
+import { runtimeConfig } from "./runtime.ts";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { createDatabase } from "./db.ts";
 
-const port = Number(process.env.PORT) || 4631;
-const hostname = process.env.HOST ?? "127.0.0.1";
-const dbPath = process.env.CLAIMGUARD_DB_PATH;
+process.umask(0o077);
+const { port, hostname, dbPath, access } = runtimeConfig(process.env);
 
 const db = createDatabase(dbPath);
-const app = createApp({ db });
+const app = createApp({ access, db });
 
 const server = serve(
   {
@@ -16,9 +16,7 @@ const server = serve(
     hostname,
   },
   (info) => {
-    console.log(
-      `ClaimGuard API listening on http://${hostname}:${info.port}`,
-    );
+    console.log(`ClaimGuard API listening on http://${hostname}:${info.port}`);
   },
 );
 

@@ -1,10 +1,6 @@
 export { auditJsonLines, BatchInputError, parsePolicy, type BatchReport } from "./batch.ts";
 export { isTranscript } from "./validate.ts";
-export {
-  DEFAULT_POLICY,
-  auditTranscript,
-  guardAssistantReply,
-} from "./auditor.ts";
+export { DEFAULT_POLICY, auditTranscript, guardAssistantReply } from "./auditor.ts";
 export type {
   ActionCategory,
   ClaimFinding,
@@ -14,6 +10,7 @@ export type {
   GuardDecision,
   PolicyRules,
   StoredAuditRecord,
+  AuditSummary,
   ToolCallLog,
   TranscriptAuditInput,
   TranscriptAuditReport,

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type {
   PolicyRules,
   StoredAuditRecord,
+  AuditSummary,
 } from "../shared/types.ts";
 
 const PRESETS = {
@@ -53,7 +54,7 @@ export function App() {
   const [amountCents, setAmountCents] = useState("");
   const [auditError, setAuditError] = useState("");
   const [latestAudit, setLatestAudit] = useState<StoredAuditRecord | null>(null);
-  const [history, setHistory] = useState<StoredAuditRecord[]>([]);
+  const [history, setHistory] = useState<AuditSummary[]>([]);
 
   async function refreshState() {
     const [polRes, audRes] = await Promise.all([
@@ -68,11 +69,8 @@ export function App() {
       setAllowFeeWaiver(json.policy.allowFeeWaiver);
     }
     if (audRes.ok) {
-      const json = (await audRes.json()) as { audits: StoredAuditRecord[] };
+      const json = (await audRes.json()) as { audits: AuditSummary[] };
       setHistory(json.audits);
-      if (json.audits[0]) {
-        setLatestAudit(json.audits[0]);
-      }
     }
   }
 
@@ -244,7 +242,7 @@ export function App() {
             />
           </label>
           {auditError && <div role="alert">{auditError}</div>}
-          <p className="meta">This console saves transcripts locally. Use synthetic or redacted examples.</p>
+          <p className="meta">The server processes this reply and saves a summary. Private batches stay in your browser.</p>
           <button type="button" onClick={() => void runAudit().catch(() => setAuditError("Could not reach the audit API."))}>
             Run Liability Audit
           </button>
@@ -317,12 +315,13 @@ export function App() {
             <p className="meta">Select a preset or paste an AI transcript to audit.</p>
           )}
 
-          <h3>Saved Audits ({history.length})</h3>
+          <h3>Recent audit summaries ({history.length})</h3>
+          <p className="meta">Only counts, outcome and time are saved. Details disappear on reload.</p>
           <ul className="list">
             {history.slice(0, 5).map((item) => (
               <li key={item.id} className={`item status-${item.riskStatus}`}>
                 <div className="row-between">
-                  <strong>{item.conversationId}</strong>
+                  <strong>{new Date(item.auditedAt).toLocaleString()}</strong>
                   <span className="meta">
                     {item.riskStatus} ({item.findingsCount})
                   </span>
