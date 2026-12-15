@@ -9,7 +9,7 @@ npm ci --ignore-scripts
 npm run verify
 ```
 
-- [x] Type checking, 23 tests and production build on both Node versions.
+- [x] Type checking, 24 tests and production build on both Node versions.
 - [x] Full npm audit at the moderate threshold.
 - [x] Isolated startup from the service bundle, missing credential rejection, operator login, database write, live snapshot and restore, clean shutdown.
 - [x] Chromium at 360 and 1366 pixels behind a local TLS proxy with a test certificate.

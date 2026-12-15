@@ -23,3 +23,57 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: npm run verify
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Build and verify container image
+        run: |
+          set -euo pipefail
+          docker build -t claimguard:ci .
+          if docker run --rm claimguard:ci; then
+            echo "Container started without required secrets"
+            exit 1
+          fi
+          cid=""
+          vol=""
+          cleanup() {
+            if [ -n "$cid" ]; then docker rm -f "$cid" >/dev/null 2>&1 || true; fi
+            if [ -n "$vol" ]; then docker volume rm -f "$vol" >/dev/null 2>&1 || true; fi
+          }
+          trap cleanup EXIT
+          vol=$(docker volume create)
+          PASS=$(openssl rand -hex 32)
+          cid=$(docker run -d \
+            -p 127.0.0.1:4631:4631 \
+            -v "$vol:/var/lib/claimguard" \
+            -e CLAIMGUARD_ORIGIN=https://ci.example.org \
+            -e "CLAIMGUARD_OPERATOR_PASSWORD=$PASS" \
+            claimguard:ci)
+          ready=0
+          for _ in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4631/healthz >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 0.5
+          done
+          test "$ready" -eq 1
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4631/readyz)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4631/)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u "operator:$PASS" -H "Origin: https://ci.example.org" http://127.0.0.1:4631/)" = "200"
+          write_code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+            -u "operator:$PASS" \
+            -H "Origin: https://ci.example.org" \
+            -H "Content-Type: application/json" \
+            -d '{"turns":[{"role":"assistant","text":"hello"}]}' \
+            http://127.0.0.1:4631/api/audit)
+          test "$write_code" = "201"
+          docker exec "$cid" node dist/server/snapshot.mjs /var/lib/claimguard/service.db /var/lib/claimguard/ci-snapshot.db
+          docker exec "$cid" node dist/server/scrub-historical-transcripts.mjs /var/lib/claimguard/service.db
+          docker stop -t 10 "$cid"
+          test "$(docker inspect --format='{{.State.ExitCode}}' "$cid")" = "0"

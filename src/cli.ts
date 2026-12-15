@@ -3,11 +3,15 @@ import { createReadStream, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { auditJsonLines, BatchInputError, parsePolicy } from "./core/index.ts";
 
-const usage = "Usage: claimguard [--policy rules.json] <transcripts.jsonl | ->";
+const usage = "Usage: claimguard [--policy rules.json] [--version] <transcripts.jsonl | ->";
 
 async function main(args: string[]) {
   if (args.length === 1 && ["--help", "-h"].includes(args[0])) {
     console.log(usage);
+    return 0;
+  }
+  if (args.length === 1 && ["--version", "-V", "-v"].includes(args[0])) {
+    console.log("claimguard 0.1.0");
     return 0;
   }
   const index = args.indexOf("--policy");

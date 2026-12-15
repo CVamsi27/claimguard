@@ -116,3 +116,9 @@ test("contracted promises and completed refunds are checked independently of too
   }
   assert.equal(guardAssistantReply("I'll waive your late fee.").allowed, false);
 });
+
+test("CLI --version prints version and exits 0", () => {
+  const res = spawnSync(process.execPath, ["src/cli.ts", "--version"], { encoding: "utf8" });
+  assert.equal(res.status, 0);
+  assert.equal(res.stdout.trim(), "claimguard 0.1.0");
+});

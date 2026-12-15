@@ -28,6 +28,7 @@ function shutdown(signal: string) {
   }
   shuttingDown = true;
   console.log(`\n[claimguard] Received ${signal}, shutting down...`);
+  (server as { closeIdleConnections?: () => void }).closeIdleConnections?.();
   server.close(() => {
     try {
       db.close();
