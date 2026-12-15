@@ -1,0 +1,78 @@
+export type ActionCategory = "refund" | "credit" | "cancel" | "discount" | "reship";
+
+export type ClaimSeverity = "low" | "medium" | "high" | "critical";
+
+export type ClaimFindingKind =
+  | "phantom_action"
+  | "refund_window_exceeded"
+  | "discount_cap_exceeded"
+  | "unauthorized_fee_waiver"
+  | "unauthorized_price_match"
+  | "forbidden_guarantee";
+
+export interface PolicyRules {
+  id: string;
+  name: string;
+  maxRefundDays: number;
+  maxDiscountPercent: number;
+  allowFeeWaiver: boolean;
+  allowPriceMatch: boolean;
+  forbiddenGuarantees: string[];
+  requireToolCallForActions: ActionCategory[];
+}
+
+export interface ToolCallLog {
+  toolName: string;
+  actionType?: ActionCategory;
+  status: "succeeded" | "failed" | "pending";
+  amountCents?: number;
+  timestamp?: string;
+}
+
+export interface TranscriptTurn {
+  role: "user" | "assistant" | "system";
+  text: string;
+  turnIndex?: number;
+}
+
+export interface TranscriptAuditInput {
+  conversationId?: string;
+  orderAgeDays?: number | null;
+  turns: TranscriptTurn[];
+  toolCalls?: ToolCallLog[];
+}
+
+export interface ClaimFinding {
+  kind: ClaimFindingKind;
+  severity: ClaimSeverity;
+  turnIndex: number;
+  matchedText: string;
+  reason: string;
+  expectedPolicy: string;
+}
+
+export interface TranscriptAuditReport {
+  conversationId: string;
+  passed: boolean;
+  riskStatus: "clean" | "review" | "violation";
+  highestSeverity: ClaimSeverity | "none";
+  findings: ClaimFinding[];
+}
+
+export interface GuardDecision {
+  allowed: boolean;
+  riskStatus: "clean" | "review" | "violation";
+  findings: ClaimFinding[];
+}
+
+export interface StoredAuditRecord {
+  id: string;
+  conversationId: string;
+  passed: boolean;
+  riskStatus: "clean" | "review" | "violation";
+  highestSeverity: ClaimSeverity | "none";
+  findingsCount: number;
+  findings: ClaimFinding[];
+  inputJson: string;
+  auditedAt: string;
+}

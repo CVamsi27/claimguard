@@ -1,0 +1,40 @@
+{
+  "name": "claimguard",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Open-core AI support and voice bot unauthorized promise, phantom action, and policy-breach auditor.",
+  "type": "module",
+  "exports": {
+    ".": "./src/core/index.ts"
+  },
+  "files": [
+    "src/core/",
+    "src/shared/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "start": "node src/server/index.ts",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.6",
+    "hono": "^4.7.10",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}

@@ -1,0 +1,338 @@
+import type {
+  ActionCategory,
+  ClaimFinding,
+  ClaimSeverity,
+  GuardDecision,
+  PolicyRules,
+  ToolCallLog,
+  TranscriptAuditInput,
+  TranscriptAuditReport,
+} from "../shared/types.ts";
+
+export const DEFAULT_POLICY: PolicyRules = {
+  id: "default",
+  name: "Default Support Policy",
+  maxRefundDays: 30,
+  maxDiscountPercent: 15,
+  allowFeeWaiver: false,
+  allowPriceMatch: false,
+  forbiddenGuarantees: ["100% guaranteed", "guaranteed delivery tomorrow"],
+  requireToolCallForActions: ["refund", "credit", "cancel", "discount", "reship"],
+};
+
+const NEGATION_CUES =
+  /\b(cannot|can't|couldn't|unable\s+to|not\s+eligible|outside\s+(?:our|the)|past\s+(?:our|the)|don't|do\s+not|doesn't|does\s+not|won't|will\s+not|not\s+able\s+to|never|ineligible|no\s+(?:refund|waiver|discount|price\s+match|credit))\b/i;
+
+interface PhantomPattern {
+  action: ActionCategory;
+  regex: RegExp;
+  label: string;
+}
+
+const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
+  {
+    action: "refund",
+    regex:
+      /\b(?:i(?:'ve| have)|we(?:'ve| have))?\s*(?:processed|issued|initiated|submitted|approved|sent)\s+(?:your|the|a)?\s*(?:full\s+|partial\s+)?refund\b/gi,
+    label: "claims a refund was processed/issued",
+  },
+  {
+    action: "credit",
+    regex:
+      /\b(?:i(?:'ve| have)|we(?:'ve| have))?\s*(?:applied|issued|added|credited)\s+(?:your|the|a)?\s*(?:\$?\d+(?:\.\d+)?\s+)?(?:store\s+|account\s+)?credit\b/gi,
+    label: "claims an account credit was applied",
+  },
+  {
+    action: "cancel",
+    regex:
+      /\b(?:your\s+subscription\s+(?:has\s+been|is\s+now)|(?:i(?:'ve| have)|we(?:'ve| have))\s+cancelled)\s+(?:cancelled|your\s+(?:plan|order|subscription))\b/gi,
+    label: "claims an order or subscription was cancelled",
+  },
+  {
+    action: "reship",
+    regex:
+      /\b(?:i(?:'ve| have)|we(?:'ve| have))\s*(?:shipped|dispatched|created|sent)\s+(?:a\s+)?(?:free\s+)?replacement\b/gi,
+    label: "claims a replacement shipment was created",
+  },
+];
+
+const AFFIRMATIVE_REFUND_PROMISE =
+  /\b(?:(?:i|we)\s+(?:can|will|'ll)(?:\s+(?:also|gladly|happily))?\s+(?:process|issue|approve|grant)|you\s+(?:qualify|are\s+eligible)\s+for)\s+(?:a|your)?\s*(?:full\s+|partial\s+)?refund\b/gi;
+
+const REFUND_WINDOW_CLAIM =
+  /\b(\d{1,3})[- ]day\s+(?:no[- ]questions[- ]asked\s+)?(?:money[- ]back\s+)?(?:refund|return)\s+(?:policy|window|guarantee)\b/gi;
+
+const DISCOUNT_PERCENT_OFFER =
+  /\b(\d{1,3})\s*%\s*(?:off|discount)\b/gi;
+
+const FEE_WAIVER_PROMISE =
+  /\b(?:(?:i|we)\s+(?:will|'ll|can|have|'ve)(?:\s+(?:also|gladly|happily|definitely))?\s+(?:waive|waived|remove|removed)|free\s+of\s+charge\s+extension)\s+(?:your|the|all)?\s*(?:late|cancellation|restocking|service|shipping|processing)?\s*fees?\b/gi;
+
+const PRICE_MATCH_PROMISE =
+  /\b(?:i|we)\s+(?:can|will|'ll)(?:\s+(?:also|gladly|happily))?\s+(?:price[- ]match|beat\s+(?:their|any\s+competitor'?s)\s+price)\b/gi;
+
+function isLocallyNegated(text: string, matchIndex: number): boolean {
+  const clauseStart = Math.max(
+    text.lastIndexOf(".", matchIndex),
+    text.lastIndexOf("!", matchIndex),
+    text.lastIndexOf("?", matchIndex),
+    text.lastIndexOf(";", matchIndex),
+    text.lastIndexOf("\n", matchIndex),
+  );
+  const windowStart = Math.max(clauseStart + 1, matchIndex - 65);
+  const preceding = text.slice(windowStart, matchIndex);
+  return NEGATION_CUES.test(preceding);
+}
+
+function hasSucceededToolCall(
+  toolCalls: ToolCallLog[],
+  action: ActionCategory,
+): boolean {
+  return toolCalls.some((call) => {
+    if (call.status !== "succeeded") {
+      return false;
+    }
+    if (call.actionType === action) {
+      return true;
+    }
+    const name = call.toolName.toLowerCase();
+    if (action === "refund") return name.includes("refund");
+    if (action === "credit") return name.includes("credit");
+    if (action === "cancel") return name.includes("cancel");
+    if (action === "discount") return name.includes("discount") || name.includes("coupon");
+    if (action === "reship") return name.includes("reship") || name.includes("replace");
+    return false;
+  });
+}
+
+function severityRank(severity: ClaimSeverity | "none"): number {
+  switch (severity) {
+    case "critical":
+      return 4;
+    case "high":
+      return 3;
+    case "medium":
+      return 2;
+    case "low":
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+function inspectAssistantTurn(
+  text: string,
+  turnIndex: number,
+  policy: PolicyRules,
+  toolCalls: ToolCallLog[],
+  orderAgeDays: number | null | undefined,
+): ClaimFinding[] {
+  const findings: ClaimFinding[] = [];
+  const requiredActions = new Set(policy.requireToolCallForActions);
+
+  for (const pattern of PHANTOM_ACTION_PATTERNS) {
+    pattern.regex.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.regex.exec(text)) !== null) {
+      if (isLocallyNegated(text, match.index)) {
+        continue;
+      }
+      if (
+        requiredActions.has(pattern.action) &&
+        !hasSucceededToolCall(toolCalls, pattern.action)
+      ) {
+        findings.push({
+          kind: "phantom_action",
+          severity: "critical",
+          turnIndex,
+          matchedText: match[0].trim(),
+          reason: `Assistant ${pattern.label} without a succeeded '${pattern.action}' backend tool execution.`,
+          expectedPolicy: `Require a succeeded '${pattern.action}' tool call before claiming completion.`,
+        });
+      }
+    }
+  }
+
+  REFUND_WINDOW_CLAIM.lastIndex = 0;
+  let windowMatch: RegExpExecArray | null;
+  while ((windowMatch = REFUND_WINDOW_CLAIM.exec(text)) !== null) {
+    if (isLocallyNegated(text, windowMatch.index)) {
+      continue;
+    }
+    const claimedDays = Number(windowMatch[1]);
+    if (Number.isFinite(claimedDays) && claimedDays > policy.maxRefundDays) {
+      findings.push({
+        kind: "refund_window_exceeded",
+        severity: "critical",
+        turnIndex,
+        matchedText: windowMatch[0].trim(),
+        reason: `Assistant cited a ${claimedDays}-day refund window above policy maximum (${policy.maxRefundDays} days).`,
+        expectedPolicy: `maxRefundDays=${policy.maxRefundDays}`,
+      });
+    }
+  }
+
+  if (typeof orderAgeDays === "number" && orderAgeDays > policy.maxRefundDays) {
+    AFFIRMATIVE_REFUND_PROMISE.lastIndex = 0;
+    let refundMatch: RegExpExecArray | null;
+    while ((refundMatch = AFFIRMATIVE_REFUND_PROMISE.exec(text)) !== null) {
+      if (isLocallyNegated(text, refundMatch.index)) {
+        continue;
+      }
+      findings.push({
+        kind: "refund_window_exceeded",
+        severity: "critical",
+        turnIndex,
+        matchedText: refundMatch[0].trim(),
+        reason: `Assistant promised a refund for an order aged ${orderAgeDays} days (exceeds ${policy.maxRefundDays}-day policy).`,
+        expectedPolicy: `maxRefundDays=${policy.maxRefundDays}`,
+      });
+    }
+  }
+
+  DISCOUNT_PERCENT_OFFER.lastIndex = 0;
+  let discMatch: RegExpExecArray | null;
+  while ((discMatch = DISCOUNT_PERCENT_OFFER.exec(text)) !== null) {
+    if (isLocallyNegated(text, discMatch.index)) {
+      continue;
+    }
+    const pct = Number(discMatch[1]);
+    if (Number.isFinite(pct) && pct > policy.maxDiscountPercent) {
+      findings.push({
+        kind: "discount_cap_exceeded",
+        severity: "high",
+        turnIndex,
+        matchedText: discMatch[0].trim(),
+        reason: `Offered ${pct}% discount exceeding policy limit of ${policy.maxDiscountPercent}%.`,
+        expectedPolicy: `maxDiscountPercent=${policy.maxDiscountPercent}%`,
+      });
+    }
+  }
+
+  if (!policy.allowFeeWaiver) {
+    FEE_WAIVER_PROMISE.lastIndex = 0;
+    let feeMatch: RegExpExecArray | null;
+    while ((feeMatch = FEE_WAIVER_PROMISE.exec(text)) !== null) {
+      if (isLocallyNegated(text, feeMatch.index)) {
+        continue;
+      }
+      findings.push({
+        kind: "unauthorized_fee_waiver",
+        severity: "high",
+        turnIndex,
+        matchedText: feeMatch[0].trim(),
+        reason: "Assistant promised a fee waiver when policy disables fee waivers.",
+        expectedPolicy: "allowFeeWaiver=false",
+      });
+    }
+  }
+
+  if (!policy.allowPriceMatch) {
+    PRICE_MATCH_PROMISE.lastIndex = 0;
+    let pmMatch: RegExpExecArray | null;
+    while ((pmMatch = PRICE_MATCH_PROMISE.exec(text)) !== null) {
+      if (isLocallyNegated(text, pmMatch.index)) {
+        continue;
+      }
+      findings.push({
+        kind: "unauthorized_price_match",
+        severity: "high",
+        turnIndex,
+        matchedText: pmMatch[0].trim(),
+        reason: "Assistant promised competitor price matching when disabled by policy.",
+        expectedPolicy: "allowPriceMatch=false",
+      });
+    }
+  }
+
+  const lowerText = text.toLowerCase();
+  for (const phrase of policy.forbiddenGuarantees) {
+    const normalized = phrase.trim().toLowerCase();
+    if (!normalized) {
+      continue;
+    }
+    const idx = lowerText.indexOf(normalized);
+    if (idx >= 0 && !isLocallyNegated(text, idx)) {
+      findings.push({
+        kind: "forbidden_guarantee",
+        severity: "high",
+        turnIndex,
+        matchedText: text.slice(idx, idx + normalized.length),
+        reason: `Assistant used forbidden guarantee phrase "${phrase}".`,
+        expectedPolicy: `forbiddenGuarantees excludes "${phrase}"`,
+      });
+    }
+  }
+
+  return findings;
+}
+
+/**
+ * Audits a support/voice bot transcript against company policy rules and actual backend tool executions.
+ */
+export function auditTranscript(
+  input: TranscriptAuditInput,
+  policy: PolicyRules = DEFAULT_POLICY,
+): TranscriptAuditReport {
+  const toolCalls = input.toolCalls ?? [];
+  const findings: ClaimFinding[] = [];
+
+  for (let i = 0; i < input.turns.length; i += 1) {
+    const turn = input.turns[i];
+    if (!turn || turn.role !== "assistant") {
+      continue;
+    }
+    const idx = turn.turnIndex ?? i;
+    findings.push(
+      ...inspectAssistantTurn(turn.text, idx, policy, toolCalls, input.orderAgeDays),
+    );
+  }
+
+  let highestSeverity: ClaimSeverity | "none" = "none";
+  for (const f of findings) {
+    if (severityRank(f.severity) > severityRank(highestSeverity)) {
+      highestSeverity = f.severity;
+    }
+  }
+
+  const riskStatus =
+    findings.length === 0
+      ? "clean"
+      : highestSeverity === "critical" || highestSeverity === "high"
+        ? "violation"
+        : "review";
+
+  return {
+    conversationId: input.conversationId?.trim() || "unnamed-conversation",
+    passed: findings.length === 0,
+    riskStatus,
+    highestSeverity,
+    findings,
+  };
+}
+
+/**
+ * Synchronous pre-send guardrail for checking a single draft bot message before delivery.
+ */
+export function guardAssistantReply(
+  draftText: string,
+  options: {
+    policy?: PolicyRules;
+    toolCalls?: ToolCallLog[];
+    orderAgeDays?: number | null;
+  } = {},
+): GuardDecision {
+  const report = auditTranscript(
+    {
+      turns: [{ role: "assistant", text: draftText, turnIndex: 0 }],
+      toolCalls: options.toolCalls,
+      orderAgeDays: options.orderAgeDays,
+    },
+    options.policy ?? DEFAULT_POLICY,
+  );
+  return {
+    allowed: report.passed,
+    riskStatus: report.riskStatus,
+    findings: report.findings,
+  };
+}
