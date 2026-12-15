@@ -182,3 +182,13 @@ button.secondary {
 .card, label, input, select { min-width: 0; overflow-wrap: anywhere; }
 .row-gap, .row-between { flex-wrap: wrap; }
 [role="alert"] { color: #991b1b; }
+
+.audit-modes { margin-bottom: 18px; }
+.audit-modes button:disabled, .batch button:disabled { opacity: .6; cursor: wait; }
+.batch p, .batch h2, .batch h3 { margin: 0; line-height: 1.5; }
+.batch p { font-size: 14px; color: #4f6272; }
+.batch [role="alert"] { color: #991b1b; }
+.batch hr { width: 100%; border: none; border-top: 1px solid #d9e2ec; }
+.batch input[type="file"] { max-width: 100%; padding: 14px; border-style: dashed; }
+.batch-totals { display: flex; flex-wrap: wrap; gap: 20px; background: #f3f5f8; padding: 14px; border-radius: 8px; font-size: 13px; }
+.batch-totals strong { display: block; font-size: 24px; }

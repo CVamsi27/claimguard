@@ -1,3 +1,4 @@
+export { auditJsonLines, BatchInputError, parsePolicy, type BatchReport } from "./batch.ts";
 export { isTranscript } from "./validate.ts";
 export {
   DEFAULT_POLICY,

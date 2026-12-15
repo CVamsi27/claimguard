@@ -1,3 +1,4 @@
+import { PrivateBatch } from "./PrivateBatch.tsx";
 import { useEffect, useState } from "react";
 import type {
   PolicyRules,
@@ -29,6 +30,8 @@ const PRESETS = {
 };
 
 export function App() {
+  const [batch, setBatch] = useState(false);
+  const [policyError, setPolicyError] = useState("");
   const [policy, setPolicy] = useState<PolicyRules | null>(null);
   const [maxRefundDays, setMaxRefundDays] = useState(30);
   const [maxDiscountPercent, setMaxDiscountPercent] = useState(15);
@@ -74,6 +77,7 @@ export function App() {
   }
 
   async function savePolicy() {
+    setPolicyError("");
     const res = await fetch("/api/policy", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -86,6 +90,8 @@ export function App() {
     if (res.ok) {
       const json = (await res.json()) as { policy: PolicyRules };
       setPolicy(json.policy);
+    } else {
+      setPolicyError((await res.json()).error ?? "Could not save rules.");
     }
   }
 
@@ -155,7 +161,11 @@ export function App() {
         ) : null}
       </header>
 
-      <main className="grid">
+      <nav className="row-gap audit-modes" aria-label="Audit mode">
+        <button className={batch ? "secondary" : ""} aria-pressed={!batch} onClick={()=>setBatch(false)}>Single reply</button>
+        <button className={batch ? "" : "secondary"} aria-pressed={batch} disabled={!policy} onClick={()=>setBatch(true)}>Private batch</button>
+      </nav>
+      {batch && policy ? <PrivateBatch saved={policy} /> : <main className="grid">
         <section className="card">
           <div className="row-between">
             <h2>Transcript Under Audit</h2>
@@ -267,7 +277,8 @@ export function App() {
             />
             Allow bot to waive fees
           </label>
-          <button type="button" className="secondary" onClick={() => void savePolicy()}>
+          {policyError && <div role="alert">{policyError}</div>}
+          <button type="button" className="secondary" onClick={() => void savePolicy().catch(()=>setPolicyError("Could not reach the API."))}>
             Save Policy Rules
           </button>
         </section>
@@ -320,7 +331,7 @@ export function App() {
             ))}
           </ul>
         </section>
-      </main>
+      </main>}
     </div>
   );
 }

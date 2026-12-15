@@ -1,3 +1,4 @@
+import { BatchInputError, parsePolicy } from "../core/batch.ts";
 import { Hono } from "hono";
 import type { DatabaseSync } from "node:sqlite";
 import { auditTranscript, guardAssistantReply } from "../core/auditor.ts";
@@ -34,29 +35,16 @@ export function createApp(config: AppConfig): Hono {
   });
 
   app.put("/api/policy", async (c) => {
-    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!body) {
-      return c.json({ error: "Invalid JSON body" }, 400);
+    const body = await c.req.json().catch(() => null);
+    const current = getActivePolicy(config.db);
+    try {
+      const next = parsePolicy(body, current);
+      if (next.id !== current.id) return c.json({error:"Cannot replace the active policy ID"},400);
+      return c.json({policy:updateActivePolicy(config.db,next)});
+    } catch (err) {
+      if (err instanceof BatchInputError) return c.json({error:err.message},400);
+      throw err;
     }
-
-    const policy = updateActivePolicy(config.db, {
-      name: typeof body.name === "string" ? body.name : undefined,
-      maxRefundDays:
-        typeof body.maxRefundDays === "number" ? body.maxRefundDays : undefined,
-      maxDiscountPercent:
-        typeof body.maxDiscountPercent === "number"
-          ? body.maxDiscountPercent
-          : undefined,
-      allowFeeWaiver:
-        typeof body.allowFeeWaiver === "boolean" ? body.allowFeeWaiver : undefined,
-      allowPriceMatch:
-        typeof body.allowPriceMatch === "boolean" ? body.allowPriceMatch : undefined,
-      forbiddenGuarantees: Array.isArray(body.forbiddenGuarantees)
-        ? body.forbiddenGuarantees.filter((x): x is string => typeof x === "string")
-        : undefined,
-    });
-
-    return c.json({ policy });
   });
 
   app.get("/api/audits", (c) => {

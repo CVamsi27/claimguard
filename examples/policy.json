@@ -1,0 +1,8 @@
+{
+  "name": "Example support policy",
+  "maxRefundDays": 14,
+  "maxDiscountPercent": 10,
+  "allowFeeWaiver": false,
+  "allowPriceMatch": false,
+  "requireToolCallForActions": ["refund", "credit", "cancel", "discount", "reship"]
+}
