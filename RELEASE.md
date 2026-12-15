@@ -9,7 +9,7 @@ npm ci --ignore-scripts
 npm run verify
 ```
 
-- [x] Type checking, 22 tests and production build on both Node versions.
+- [x] Type checking, 23 tests and production build on both Node versions.
 - [x] Full npm audit at the moderate threshold.
 - [x] Isolated startup from the service bundle, missing credential rejection, operator login, database write, live snapshot and restore, clean shutdown.
 - [x] Chromium at 360 and 1366 pixels behind a local TLS proxy with a test certificate.
@@ -45,7 +45,19 @@ node dist/server/snapshot.mjs "$CLAIMGUARD_DB_PATH" "$NEW_BACKUP_PATH"
 node dist/server/snapshot.mjs "$NEW_BACKUP_PATH" "$NEW_RESTORE_PATH"
 ```
 
+To physically scrub legacy raw transcripts and conversation IDs from an existing pre-summary database while retaining summary statistics, stop writes (or run on a restored copy) and execute:
+
+```sh
+node dist/server/scrub-historical-transcripts.mjs "$CLAIMGUARD_DB_PATH"
+```
+
 Keep encrypted copies off the service host. Rehearse a restore with outbound actions disabled. To roll back, drain requests, stop the process with SIGTERM and preserve the current database and sidecars. Select the last verified bundle and a compatible database. If restoring, point `CLAIMGUARD_DB_PATH` to the verified new file and reconcile writes since the backup. Check readiness and known records before reopening traffic.
+
+## Container & reverse proxy
+
+- [Dockerfile](Dockerfile) builds a multi-stage `node:24-slim` runtime image exposing port `4631` as non-root `node` with a persistent volume at `/var/lib/claimguard`.
+- [deploy/Caddyfile.example](deploy/Caddyfile.example) configures TLS termination with `no-store` API caching and strips `Authorization` and `Cookie` headers from logs.
+- [.env.example](.env.example) documents local and production runtime environment variables.
 
 ## npm release
 

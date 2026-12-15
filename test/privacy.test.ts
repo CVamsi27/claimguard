@@ -1,7 +1,15 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../src/server/app.ts";
-import { createDatabase } from "../src/server/db.ts";
+import {
+  createDatabase,
+  listAuditRuns,
+  scrubHistoricalTranscripts,
+} from "../src/server/db.ts";
 
 test("only the immediate response contains matched text, history stores no transcript or customer IDs", async (t) => {
   const db = createDatabase(":memory:");
@@ -57,4 +65,70 @@ test("over-limit batch and unbounded policy lists are rejected before writes", a
     ).status,
     400,
   );
+});
+
+test("scrubHistoricalTranscripts and scrub CLI physically remove legacy raw transcript bytes while keeping summaries", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "claimguard-scrub-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dbPath = join(dir, "legacy.db");
+
+  const secret = "SECRET_LEGACY_TRANSCRIPT_TOKEN_98765";
+  const db = createDatabase(dbPath);
+  const app = createApp({ db });
+
+  const createRes = await app.request("/api/audit", {
+    method: "POST",
+    body: JSON.stringify({
+      conversationId: "legacy-conv",
+      turns: [{ role: "assistant", text: `Hello ${secret}. I've issued a refund.` }],
+    }),
+  });
+  assert.equal(createRes.status, 201);
+  const { audit } = (await createRes.json()) as {
+    audit: { id: string; findings: unknown[] };
+  };
+
+  db.prepare(
+    "UPDATE audit_runs SET conversation_id = ?, input_json = ?, findings_json = ? WHERE id = ?",
+  ).run(
+    `conv-${secret}`,
+    JSON.stringify({ secret }),
+    JSON.stringify(audit.findings),
+    audit.id,
+  );
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  assert.equal(readFileSync(dbPath).includes(secret), true);
+
+  const firstScrub = scrubHistoricalTranscripts(db);
+  assert.equal(firstScrub.scrubbedRows, 1);
+  assert.equal(readFileSync(dbPath).includes(secret), false);
+  if (existsSync(dbPath + "-wal")) {
+    assert.equal(readFileSync(dbPath + "-wal").includes(secret), false);
+  }
+
+  const summaries = listAuditRuns(db);
+  assert.equal(summaries.length, 1);
+  assert.equal(summaries[0]?.findingsCount, 1);
+  assert.equal(summaries[0]?.riskStatus, "violation");
+  assert.equal(scrubHistoricalTranscripts(db).scrubbedRows, 0);
+
+  // Also exercise standalone CLI script against a newly dirtied legacy row.
+  const secretTwo = "SECRET_CLI_LEGACY_TRANSCRIPT_54321";
+  db.prepare(
+    "UPDATE audit_runs SET conversation_id = ?, input_json = ? WHERE id = ?",
+  ).run(`conv-${secretTwo}`, JSON.stringify({ secretTwo }), audit.id);
+  db.close();
+
+  const cliResult = spawnSync(
+    process.execPath,
+    [resolve("scripts/scrub-historical-transcripts.mjs"), dbPath],
+    { encoding: "utf8" },
+  );
+  assert.equal(cliResult.status, 0, cliResult.stderr);
+  assert.match(cliResult.stdout, /Scrubbed 1 historical audit row\(s\)/);
+  assert.doesNotMatch(cliResult.stdout, new RegExp(secretTwo));
+  assert.equal(readFileSync(dbPath).includes(secretTwo), false);
+  if (existsSync(dbPath + "-wal")) {
+    assert.equal(readFileSync(dbPath + "-wal").includes(secretTwo), false);
+  }
 });

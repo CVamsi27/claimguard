@@ -3,6 +3,23 @@
   "version": "0.1.0",
   "license": "MIT",
   "description": "Open-core AI support and voice bot unauthorized promise, phantom action, and policy-breach auditor.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CVamsi27/claimguard.git"
+  },
+  "homepage": "https://github.com/CVamsi27/claimguard#readme",
+  "bugs": {
+    "url": "https://github.com/CVamsi27/claimguard/issues"
+  },
+  "keywords": [
+    "ai-agents",
+    "llm-guardrails",
+    "support-bot",
+    "voice-ai",
+    "policy-audit",
+    "compliance",
+    "claimguard"
+  ],
   "type": "module",
   "exports": {
     ".": {
@@ -25,9 +42,10 @@
     "dev": "node scripts/dev.mjs",
     "start": "node dist/server/index.mjs",
     "build": "npm run build:lib && vite build && npm run build:service",
-    "build:service": "esbuild index=src/server/production.ts scripts/snapshot.mjs --bundle --platform=node --target=node24 --format=esm --entry-names=[name] --out-extension:.js=.mjs --outdir=dist/server",
+    "build:service": "esbuild index=src/server/production.ts scripts/snapshot.mjs scripts/scrub-historical-transcripts.mjs --bundle --platform=node --target=node24 --format=esm --entry-names=[name] --out-extension:.js=.mjs --outdir=dist/server",
     "smoke:service": "node scripts/smoke-service.mjs",
     "snapshot": "node scripts/snapshot.mjs",
+    "scrub:history": "node scripts/scrub-historical-transcripts.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
     "build:lib": "tsc -p tsconfig.build.json",

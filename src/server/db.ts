@@ -221,3 +221,43 @@ export function listAuditRuns(db: DatabaseSync, limit: number = 100): AuditSumma
     .all(limit) as unknown as RawAuditRow[];
   return rows.map(mapAudit);
 }
+
+/**
+ * Redacts legacy raw transcript payloads stored in older installations while preserving
+ * summary counts/statuses, then vacuums and checkpoints WAL pages off disk.
+ */
+export function scrubHistoricalTranscripts(db: DatabaseSync): {
+  scrubbedRows: number;
+} {
+  db.exec("BEGIN IMMEDIATE");
+  let scrubbedRows = 0;
+  try {
+    const result = db
+      .prepare(
+        `UPDATE audit_runs
+         SET conversation_id = id,
+             findings_json = '[]',
+             input_json = '{}'
+         WHERE conversation_id != id
+            OR findings_json != '[]'
+            OR input_json != '{}'`,
+      )
+      .run();
+    scrubbedRows = Number(result.changes ?? 0);
+    db.exec("COMMIT");
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // Ignore rollback error if transaction already aborted.
+    }
+    throw err;
+  }
+
+  if (scrubbedRows > 0) {
+    db.exec("VACUUM");
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  }
+
+  return { scrubbedRows };
+}

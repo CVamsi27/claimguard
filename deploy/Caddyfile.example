@@ -1,0 +1,19 @@
+{$CLAIMGUARD_DOMAIN:claimguard.example.com} {
+	encode zstd gzip
+
+	log {
+		output stdout
+		format filter {
+			request>headers>Authorization delete
+			request>headers>Cookie delete
+		}
+	}
+
+	@api path /api/*
+	header @api Cache-Control "no-store"
+
+	reverse_proxy 127.0.0.1:4631 {
+		header_up Host {upstream_hostport}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}
