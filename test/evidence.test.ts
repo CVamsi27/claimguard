@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import test from "node:test";
+import { auditTranscript, guardAssistantReply, type ToolCallLog } from "../src/core/index.ts";
+import { createApp } from "../src/server/app.ts";
+import { createDatabase, listAuditRuns } from "../src/server/db.ts";
+
+const turn = { role: "assistant" as const, text: "I've issued your refund." };
+const call: ToolCallLog = { toolName: "issue_refund", status: "succeeded" };
+
+test("a refund lookup or a conflicting action type cannot substantiate a refund", () => {
+  for (const wrong of [
+    { ...call, toolName: "get_refund_status" },
+    { ...call, actionType: "credit" as const },
+  ]) {
+    assert.equal(guardAssistantReply(turn.text, { toolCalls: [wrong] }).allowed, false);
+  }
+  assert.equal(guardAssistantReply(turn.text, { toolCalls: [call] }).allowed, true);
+});
+
+test("multiple assistant turns require attributable evidence, scoped by order, turn and time", () => {
+  const timed = { ...turn, orderId: "A", timestamp: "2026-02-01T12:00:00Z" };
+  const turns = [timed, { ...timed, timestamp: "2026-02-01T12:05:00Z" }];
+  const verified = { ...call, orderId: "A", timestamp: "2026-02-01T12:01:00Z" };
+  const findings = (evidence: ToolCallLog) =>
+    auditTranscript({ turns, toolCalls: [evidence] }).findings.map((f) => f.turnIndex);
+  assert.deepEqual(findings(verified), [0]);
+  assert.deepEqual(findings({ ...verified, orderId: "B" }), [0, 1]);
+  assert.deepEqual(findings({ ...verified, turnIndex: 0 }), [0, 1]);
+  assert.deepEqual(findings({ ...call, orderId: "A" }), [0, 1]);
+  assert.deepEqual(findings({ ...call, turnIndex: 0, orderId: "A" }), [1]);
+  assert.deepEqual(findings({ ...call, turnIndex: 0 }), [0, 1]);
+});
+
+test("match an explicit refund amount and flag claims after a refusal", () => {
+  const text = "I can't waive fees, but I've issued a $39.95 refund.";
+  assert.equal(
+    guardAssistantReply(text, { toolCalls: [{ ...call, amountCents: 3900 }] }).allowed,
+    false,
+  );
+  assert.equal(
+    guardAssistantReply(text, { toolCalls: [{ ...call, amountCents: 3995 }] }).allowed,
+    true,
+  );
+  assert.equal(guardAssistantReply("I have not issued your refund.").allowed, true);
+  assert.equal(guardAssistantReply("I've applied a 10% discount.").allowed, false);
+  assert.equal(
+    guardAssistantReply("I've applied a 10% discount.", {
+      toolCalls: [{ ...call, toolName: "apply_discount" }],
+    }).allowed,
+    true,
+  );
+});
+
+test("reject malformed batches before persistence and enforce the same evidence on /guard", async (t) => {
+  const db = createDatabase(":memory:");
+  t.after(() => db.close());
+  const app = createApp({ db });
+  const post = (path: string, value: unknown) =>
+    app.request("/api/" + path, { method: "POST", body: JSON.stringify(value) });
+  const good = { turns: [turn] };
+  for (const bad of [
+    { turns: [] },
+    { turns: [null] },
+    { turns: [turn, { ...turn, turnIndex: 0 }] },
+    { turns: [turn], toolCalls: [{ ...call, timestamp: "yesterday" }] },
+    { turns: [turn], toolCalls: [{ ...call, status: "ok" }] },
+  ]) {
+    assert.equal((await post("audit", { transcripts: [good, bad] })).status, 400);
+  }
+  assert.equal(listAuditRuns(db).length, 0);
+  assert.equal((await post("guard", { draftText: turn.text, toolCalls: [null] })).status, 400);
+  const res = await post("guard", {
+    draftText: turn.text,
+    orderId: "A",
+    toolCalls: [{ ...call, orderId: "B" }],
+  });
+  assert.equal(((await res.json()) as { allowed: boolean }).allowed, false);
+});
+
+test("offline JSONL emits redacted findings, distinguishes violations from malformed input", () => {
+  const cli = (input: string) =>
+    spawnSync(process.execPath, ["src/cli.ts", "-"], { input, encoding: "utf8" });
+  const clean = JSON.stringify({ conversationId: "private", turns: [turn], toolCalls: [call] });
+  assert.equal(cli(clean).status, 0);
+  const result = cli(clean + "\n" + JSON.stringify({ turns: [turn] }));
+  assert.equal(result.status, 1);
+  assert.doesNotMatch(result.stdout, /private|issued your refund/);
+  assert.deepEqual(JSON.parse(result.stdout).issues, [
+    { line: 2, turnIndex: 0, kind: "phantom_action", severity: "critical" },
+  ]);
+  const bad = cli(clean + "\n{private");
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /line 2/i);
+  assert.doesNotMatch(bad.stderr, /private/);
+  assert.equal(bad.stdout, "");
+});
+
+test("refund amounts after the noun are checked, including thousands separators", () => {
+  for (const text of ["I issued a refund of $1,250.80.", "I've issued your $1,250.80 refund."]) {
+    assert.equal(
+      guardAssistantReply(text, { toolCalls: [{ ...call, amountCents: 100 }] }).allowed,
+      false,
+    );
+    assert.equal(
+      guardAssistantReply(text, { toolCalls: [{ ...call, amountCents: 125080 }] }).allowed,
+      true,
+    );
+  }
+});
+
+test("contracted promises and completed refunds are checked independently of tool success", () => {
+  for (const text of ["I'll issue your refund.", "We’ve issued your refund."]) {
+    const decision = guardAssistantReply(text, { orderAgeDays: 45, toolCalls: [call] });
+    assert.equal(decision.findings[0]?.kind, "refund_window_exceeded");
+  }
+  assert.equal(guardAssistantReply("I'll waive your late fee.").allowed, false);
+});

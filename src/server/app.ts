@@ -1,10 +1,7 @@
 import { Hono } from "hono";
 import type { DatabaseSync } from "node:sqlite";
 import { auditTranscript, guardAssistantReply } from "../core/auditor.ts";
-import type {
-  ToolCallLog,
-  TranscriptAuditInput,
-} from "../shared/types.ts";
+import { isTranscript } from "../core/validate.ts";
 import {
   getActivePolicy,
   listAuditRuns,
@@ -67,56 +64,37 @@ export function createApp(config: AppConfig): Hono {
   });
 
   app.post("/api/audit", async (c) => {
-    const body = (await c.req.json().catch(() => null)) as
-      | TranscriptAuditInput
-      | { transcripts: TranscriptAuditInput[] }
-      | null;
-
-    if (!body) {
-      return c.json({ error: "Invalid JSON body" }, 400);
+    const body: unknown = await c.req.json().catch(() => null);
+    const batch = !!body && typeof body === "object" && "transcripts" in body;
+    const items = batch ? body.transcripts : [body];
+    if (!Array.isArray(items) || !items.length || !items.every(isTranscript)) {
+      return c.json({ error: "Invalid transcript, turn or tool evidence" }, 400);
     }
-
     const policy = getActivePolicy(config.db);
-    const items =
-      "transcripts" in body && Array.isArray(body.transcripts)
-        ? body.transcripts
-        : [body as TranscriptAuditInput];
-
-    if (items.length === 0 || !items.every((t) => Array.isArray(t?.turns))) {
-      return c.json({ error: "Each transcript must include a turns array" }, 400);
+    config.db.exec("BEGIN IMMEDIATE");
+    try {
+      const stored = items.map(item => saveAuditReport(config.db, item, auditTranscript(item, policy)));
+      config.db.exec("COMMIT");
+      return batch ? c.json({ audits: stored }, 201) : c.json({ audit: stored[0] }, 201);
+    } catch (error) {
+      config.db.exec("ROLLBACK");
+      throw error;
     }
-
-    const stored = items.map((item) => {
-      const report = auditTranscript(item, policy);
-      return saveAuditReport(config.db, item, report);
-    });
-
-    if (items.length === 1 && !("transcripts" in body)) {
-      return c.json({ audit: stored[0] }, 201);
-    }
-    return c.json({ audits: stored }, 201);
   });
 
-  app.post("/api/guard", async (c) => {
-    const body = (await c.req.json().catch(() => null)) as {
-      draftText?: string;
-      orderAgeDays?: number | null;
-      toolCalls?: ToolCallLog[];
-    } | null;
-
-    if (!body || typeof body.draftText !== "string") {
-      return c.json({ error: "draftText is required" }, 400);
-    }
-
-    const policy = getActivePolicy(config.db);
-    const decision = guardAssistantReply(body.draftText, {
-      policy,
-      toolCalls: Array.isArray(body.toolCalls) ? body.toolCalls : [],
-      orderAgeDays:
-        typeof body.orderAgeDays === "number" ? body.orderAgeDays : undefined,
-    });
-
-    return c.json(decision);
+  app.post("/api/guard", async c => {
+    const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+    if (!body || typeof body.draftText !== "string") return c.json({ error: "draftText is required" }, 400);
+    const { orderId, turnIndex, timestamp, orderAgeDays, toolCalls } = body;
+    const input: unknown = {
+      turns: [{ role: "assistant", text: body.draftText, orderId, turnIndex, timestamp }],
+      orderAgeDays, toolCalls,
+    };
+    if (!isTranscript(input)) return c.json({ error: "Invalid turn or tool evidence" }, 400);
+    return c.json(guardAssistantReply(body.draftText, {
+      ...input.turns[0], toolCalls: input.toolCalls, orderAgeDays: input.orderAgeDays,
+      policy: getActivePolicy(config.db),
+    }));
   });
 
   app.use("*", createStaticMiddleware(config.clientDistDir));

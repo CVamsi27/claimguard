@@ -48,7 +48,7 @@ h1 {
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
   gap: 20px;
 }
 
@@ -178,3 +178,7 @@ button.secondary {
   padding: 10px 12px;
   border-radius: 6px;
 }
+
+.card, label, input, select { min-width: 0; overflow-wrap: anywhere; }
+.row-gap, .row-between { flex-wrap: wrap; }
+[role="alert"] { color: #991b1b; }

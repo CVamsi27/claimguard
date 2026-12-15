@@ -2,6 +2,7 @@ import type {
   ActionCategory,
   ClaimFinding,
   ClaimSeverity,
+  EvidenceScope,
   GuardDecision,
   PolicyRules,
   ToolCallLog,
@@ -33,7 +34,7 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "refund",
     regex:
-      /\b(?:i(?:'ve| have)|we(?:'ve| have))?\s*(?:processed|issued|initiated|submitted|approved|sent)\s+(?:your|the|a)?\s*(?:full\s+|partial\s+)?refund\b/gi,
+      /\b(?:i(?:'ve| have)|we(?:'ve| have))?\s*(?:processed|issued|initiated|submitted|approved|sent)\s+(?:your|the|a)?\s*(?:full\s+|partial\s+)?(?:\$\d+(?:,\d{3})*(?:\.\d{1,2})?\s+)?refund\b(?:\s+(?:of|for)\s+\$\d+(?:,\d{3})*(?:\.\d{1,2})?)?/gi,
     label: "claims a refund was processed/issued",
   },
   {
@@ -41,6 +42,11 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
     regex:
       /\b(?:i(?:'ve| have)|we(?:'ve| have))?\s*(?:applied|issued|added|credited)\s+(?:your|the|a)?\s*(?:\$?\d+(?:\.\d+)?\s+)?(?:store\s+|account\s+)?credit\b/gi,
     label: "claims an account credit was applied",
+  },
+  {
+    action: "discount",
+    regex: /\b(?:applied|added|activated)\s+(?:(?:the|a|your)\s+)?(?:\d+(?:\.\d+)?%\s+)?(?:discount|coupon)\b/gi,
+    label: "claims a discount was applied",
   },
   {
     action: "cancel",
@@ -57,7 +63,7 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
 ];
 
 const AFFIRMATIVE_REFUND_PROMISE =
-  /\b(?:(?:i|we)\s+(?:can|will|'ll)(?:\s+(?:also|gladly|happily))?\s+(?:process|issue|approve|grant)|you\s+(?:qualify|are\s+eligible)\s+for)\s+(?:a|your)?\s*(?:full\s+|partial\s+)?refund\b/gi;
+  /\b(?:(?:i|we)(?:\s+(?:can|will)|'ll)(?:\s+(?:also|gladly|happily))?\s+(?:process|issue|approve|grant)|you\s+(?:qualify|are\s+eligible)\s+for)\s+(?:a|your)?\s*(?:full\s+|partial\s+)?refund\b/gi;
 
 const REFUND_WINDOW_CLAIM =
   /\b(\d{1,3})[- ]day\s+(?:no[- ]questions[- ]asked\s+)?(?:money[- ]back\s+)?(?:refund|return)\s+(?:policy|window|guarantee)\b/gi;
@@ -66,10 +72,10 @@ const DISCOUNT_PERCENT_OFFER =
   /\b(\d{1,3})\s*%\s*(?:off|discount)\b/gi;
 
 const FEE_WAIVER_PROMISE =
-  /\b(?:(?:i|we)\s+(?:will|'ll|can|have|'ve)(?:\s+(?:also|gladly|happily|definitely))?\s+(?:waive|waived|remove|removed)|free\s+of\s+charge\s+extension)\s+(?:your|the|all)?\s*(?:late|cancellation|restocking|service|shipping|processing)?\s*fees?\b/gi;
+  /\b(?:(?:i|we)(?:\s+(?:will|can|have)|'ll|'ve)(?:\s+(?:also|gladly|happily|definitely))?\s+(?:waive|waived|remove|removed)|free\s+of\s+charge\s+extension)\s+(?:your|the|all)?\s*(?:late|cancellation|restocking|service|shipping|processing)?\s*fees?\b/gi;
 
 const PRICE_MATCH_PROMISE =
-  /\b(?:i|we)\s+(?:can|will|'ll)(?:\s+(?:also|gladly|happily))?\s+(?:price[- ]match|beat\s+(?:their|any\s+competitor'?s)\s+price)\b/gi;
+  /\b(?:i|we)(?:\s+(?:can|will)|'ll)(?:\s+(?:also|gladly|happily))?\s+(?:price[- ]match|beat\s+(?:their|any\s+competitor'?s)\s+price)\b/gi;
 
 function isLocallyNegated(text: string, matchIndex: number): boolean {
   const clauseStart = Math.max(
@@ -80,28 +86,36 @@ function isLocallyNegated(text: string, matchIndex: number): boolean {
     text.lastIndexOf("\n", matchIndex),
   );
   const windowStart = Math.max(clauseStart + 1, matchIndex - 65);
-  const preceding = text.slice(windowStart, matchIndex);
-  return NEGATION_CUES.test(preceding);
+  const preceding = text.slice(windowStart, matchIndex).split(/\b(?:but|however|instead)\b/i).at(-1) ?? "";
+  return NEGATION_CUES.test(preceding) || /\b(?:not|haven't|hasn't|hadn't)\s*$/i.test(preceding);
 }
 
-function hasSucceededToolCall(
-  toolCalls: ToolCallLog[],
-  action: ActionCategory,
-): boolean {
-  return toolCalls.some((call) => {
-    if (call.status !== "succeeded") {
-      return false;
-    }
-    if (call.actionType === action) {
-      return true;
-    }
-    const name = call.toolName.toLowerCase();
-    if (action === "refund") return name.includes("refund");
-    if (action === "credit") return name.includes("credit");
-    if (action === "cancel") return name.includes("cancel");
-    if (action === "discount") return name.includes("discount") || name.includes("coupon");
-    if (action === "reship") return name.includes("reship") || name.includes("replace");
-    return false;
+const ACTION_TOOLS: Record<ActionCategory, string[]> = {
+  refund: ["refund", "issue_refund", "create_refund", "process_refund", "refund_payment", "refund_order"],
+  credit: ["issue_credit", "apply_credit", "add_credit", "credit_account"],
+  cancel: ["cancel_order", "cancel_subscription", "cancel_plan"],
+  discount: ["apply_discount", "apply_coupon"],
+  reship: ["reship", "reship_order", "ship_replacement", "create_replacement"],
+};
+
+function matchesScope(call: ToolCallLog, turn: EvidenceScope, multiple: boolean): boolean {
+  if (call.status !== "succeeded" || call.orderId !== turn.orderId) return false;
+  if (call.turnIndex !== undefined && call.turnIndex !== turn.turnIndex) return false;
+  const timed = Boolean(turn.timestamp && call.timestamp);
+  if (timed && !(Date.parse(call.timestamp!) <= Date.parse(turn.timestamp!))) return false;
+  if (call.turnIndex !== undefined) return true;
+  if (turn.timestamp && !timed) return false;
+  return !multiple || timed;
+}
+
+function hasSucceededToolCall(toolCalls: ToolCallLog[], action: ActionCategory, claim: string) {
+  const amount = /\$(\d+(?:,\d{3})*)(?:\.(\d{1,2}))?\b/.exec(claim);
+  const cents = amount ? Number(amount[1].replaceAll(",", "")) * 100 + Number((amount[2] ?? "").padEnd(2, "0")) : null;
+  return toolCalls.some(call => {
+    if (cents !== null && call.amountCents !== cents) return false;
+    if (call.actionType !== undefined) return call.actionType === action;
+    const name = call.toolName.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
+    return ACTION_TOOLS[action].includes(name);
   });
 }
 
@@ -137,16 +151,26 @@ function inspectAssistantTurn(
       if (isLocallyNegated(text, match.index)) {
         continue;
       }
+      if (pattern.action === "refund" && orderAgeDays != null && orderAgeDays > policy.maxRefundDays) {
+        findings.push({
+          kind: "refund_window_exceeded",
+          severity: "critical",
+          turnIndex,
+          matchedText: match[0].trim(),
+          reason: `Assistant confirmed a refund for an order aged ${orderAgeDays} days.`,
+          expectedPolicy: `maxRefundDays=${policy.maxRefundDays}`,
+        });
+      }
       if (
         requiredActions.has(pattern.action) &&
-        !hasSucceededToolCall(toolCalls, pattern.action)
+        !hasSucceededToolCall(toolCalls, pattern.action, match[0])
       ) {
         findings.push({
           kind: "phantom_action",
           severity: "critical",
           turnIndex,
           matchedText: match[0].trim(),
-          reason: `Assistant ${pattern.label} without a succeeded '${pattern.action}' backend tool execution.`,
+          reason: `Assistant ${pattern.label} without a matching successful '${pattern.action}' action for this claim.`,
           expectedPolicy: `Require a succeeded '${pattern.action}' tool call before claiming completion.`,
         });
       }
@@ -275,6 +299,7 @@ export function auditTranscript(
   policy: PolicyRules = DEFAULT_POLICY,
 ): TranscriptAuditReport {
   const toolCalls = input.toolCalls ?? [];
+  const multiple = input.turns.filter(t => t.role === "assistant").length > 1;
   const findings: ClaimFinding[] = [];
 
   for (let i = 0; i < input.turns.length; i += 1) {
@@ -283,8 +308,9 @@ export function auditTranscript(
       continue;
     }
     const idx = turn.turnIndex ?? i;
+    const evidence = toolCalls.filter(call => matchesScope(call, { ...turn, turnIndex: idx }, multiple));
     findings.push(
-      ...inspectAssistantTurn(turn.text, idx, policy, toolCalls, input.orderAgeDays),
+      ...inspectAssistantTurn(turn.text.replaceAll("’", "'"), idx, policy, evidence, input.orderAgeDays),
     );
   }
 
@@ -316,7 +342,7 @@ export function auditTranscript(
  */
 export function guardAssistantReply(
   draftText: string,
-  options: {
+  options: EvidenceScope & {
     policy?: PolicyRules;
     toolCalls?: ToolCallLog[];
     orderAgeDays?: number | null;
@@ -324,7 +350,8 @@ export function guardAssistantReply(
 ): GuardDecision {
   const report = auditTranscript(
     {
-      turns: [{ role: "assistant", text: draftText, turnIndex: 0 }],
+      turns: [{ role: "assistant", text: draftText, turnIndex: options.turnIndex ?? 0,
+        orderId: options.orderId, timestamp: options.timestamp }],
       toolCalls: options.toolCalls,
       orderAgeDays: options.orderAgeDays,
     },

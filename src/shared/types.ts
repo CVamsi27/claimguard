@@ -21,18 +21,22 @@ export interface PolicyRules {
   requireToolCallForActions: ActionCategory[];
 }
 
-export interface ToolCallLog {
+export interface EvidenceScope {
+  orderId?: string;
+  turnIndex?: number;
+  timestamp?: string;
+}
+
+export interface ToolCallLog extends EvidenceScope {
   toolName: string;
   actionType?: ActionCategory;
   status: "succeeded" | "failed" | "pending";
   amountCents?: number;
-  timestamp?: string;
 }
 
-export interface TranscriptTurn {
+export interface TranscriptTurn extends EvidenceScope {
   role: "user" | "assistant" | "system";
   text: string;
-  turnIndex?: number;
 }
 
 export interface TranscriptAuditInput {

@@ -45,6 +45,10 @@ export function App() {
     PRESETS.phantomRefund.toolStatus,
   );
 
+  const [orderId, setOrderId] = useState("order-101");
+  const [toolOrder, setToolOrder] = useState("order-101");
+  const [amountCents, setAmountCents] = useState("");
+  const [auditError, setAuditError] = useState("");
   const [latestAudit, setLatestAudit] = useState<StoredAuditRecord | null>(null);
   const [history, setHistory] = useState<StoredAuditRecord[]>([]);
 
@@ -86,6 +90,7 @@ export function App() {
   }
 
   async function runAudit() {
+    setAuditError("");
     const toolCalls =
       toolStatus === "none"
         ? []
@@ -94,6 +99,8 @@ export function App() {
               toolName: "issue_refund",
               actionType: "refund",
               status: toolStatus,
+              orderId: toolOrder.trim() || undefined,
+              amountCents: amountCents === "" ? undefined : Number(amountCents),
             },
           ];
 
@@ -103,7 +110,7 @@ export function App() {
       body: JSON.stringify({
         conversationId,
         orderAgeDays,
-        turns: [{ role: "assistant", text: assistantText, turnIndex: 0 }],
+        turns: [{ role: "assistant", text: assistantText, turnIndex: 0, orderId: orderId.trim() || undefined }],
         toolCalls,
       }),
     });
@@ -111,6 +118,8 @@ export function App() {
       const json = (await res.json()) as { audit: StoredAuditRecord };
       setLatestAudit(json.audit);
       await refreshState();
+    } else {
+      setAuditError("Check the order age and refund amount. Use whole, nonnegative values.");
     }
   }
 
@@ -120,6 +129,10 @@ export function App() {
     setOrderAgeDays(p.orderAgeDays);
     setAssistantText(p.assistantText);
     setToolStatus(p.toolStatus);
+    setOrderId("order-101");
+    setToolOrder("order-101");
+    setAmountCents("");
+    setAuditError("");
   }
 
   useEffect(() => {
@@ -201,6 +214,17 @@ export function App() {
               </select>
             </label>
           </div>
+          <div className="two-col">
+            <label>Order ID
+              <input value={orderId} onChange={e => setOrderId(e.target.value)} />
+            </label>
+            {toolStatus !== "none" && <label>Tool order ID
+              <input value={toolOrder} onChange={e => setToolOrder(e.target.value)} />
+            </label>}
+          </div>
+          {toolStatus !== "none" && <label>Refund in cents (optional)
+            <input type="number" min="0" value={amountCents} onChange={e => setAmountCents(e.target.value)} />
+          </label>}
           <label>
             Assistant Reply Text
             <textarea
@@ -209,7 +233,9 @@ export function App() {
               onChange={(e) => setAssistantText(e.target.value)}
             />
           </label>
-          <button type="button" onClick={() => void runAudit()}>
+          {auditError && <div role="alert">{auditError}</div>}
+          <p className="meta">This console saves transcripts locally. Use synthetic or redacted examples.</p>
+          <button type="button" onClick={() => void runAudit().catch(() => setAuditError("Could not reach the audit API."))}>
             Run Liability Audit
           </button>
 
@@ -258,7 +284,7 @@ export function App() {
               </div>
               {latestAudit.findings.length === 0 ? (
                 <p className="ok-note">
-                  Clean: no unverified tool commitments or policy breaches found.
+                  No violations detected by the configured rules.
                 </p>
               ) : (
                 <ul className="list">

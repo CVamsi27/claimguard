@@ -1,3 +1,4 @@
+export { isTranscript } from "./validate.ts";
 export {
   DEFAULT_POLICY,
   auditTranscript,
@@ -8,6 +9,7 @@ export type {
   ClaimFinding,
   ClaimFindingKind,
   ClaimSeverity,
+  EvidenceScope,
   GuardDecision,
   PolicyRules,
   StoredAuditRecord,

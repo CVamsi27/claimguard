@@ -1,13 +1,13 @@
 # ClaimGuard
 
-MIT-licensed open-core library and audit console that catches AI support/voice bot hallucinations before they become binding financial liabilities.
+MIT-licensed rules for reviewing AI support transcripts, with a local CLI and audit console.
 
 ## What it detects
 
 1. **Phantom actions (`critical`)**: Bot claims *"I have processed your refund"* or *"we've shipped a free replacement"* without a `succeeded` backend tool call.
 2. **Refund window breaches (`critical`)**: Bot approves a refund on an order older than `maxRefundDays` or invents a longer window (e.g. "60-day refund" against a 30-day policy).
 3. **Discount & waiver breaches (`high`)**: Bot exceeds `maxDiscountPercent`, promises forbidden fee waivers or price matching, or emits banned guarantee language.
-4. **Refusal-aware filtering**: Polite policy refusals (*"I cannot process a refund because your order is 45 days old"*) pass cleanly with zero false positives.
+4. **Refusal-aware filtering**: Polite policy refusals (*"I cannot process a refund because your order is 45 days old"*) are filtered using nearby negation cues.
 
 ## Run locally
 
@@ -21,3 +21,25 @@ npm run dev
 
 - Client dev UI: `http://127.0.0.1:4630`
 - API server: `http://127.0.0.1:4631`
+
+## Offline batch check
+
+Use Node 24+. Run `node src/cli.ts examples/replies.jsonl` or pipe JSON Lines to `node src/cli.ts -`. The example flags line 2 because the refund belongs to another order. The CLI uses the built-in policy, reads one transcript per nonblank line and outputs counts, line numbers, turn indexes, finding kinds and severities. It never saves the transcript. Exit codes are 0 for clean, 1 for findings and 2 for invalid or unreadable input.
+
+`npm pack` builds an ESM package with type declarations, the `claimguard` command and no runtime dependencies. After local installation, use the library directly for custom policies.
+
+```ts
+import { guardAssistantReply } from "claimguard";
+
+const decision = guardAssistantReply("I've issued a $25 refund.", {
+  orderId: "a",
+  toolCalls: [{ toolName: "issue_refund", orderId: "a", status: "succeeded", amountCents: 2500 }],
+});
+```
+
+## Evidence rules
+
+- Supply verified backend logs. Explicit `actionType` takes precedence over the built-in list of exact tool names. A successful status lookup alone does not count.
+- Order IDs must match on both sides when supplied. For a transcript with several assistant replies, attach the exact `turnIndex` to each action or give both sides ISO timestamps with a timezone. A later action cannot support an earlier claim. Indexes must increase in transcript order.
+- An explicit dollar amount in a recognized refund claim must agree with `amountCents`. These checks are deterministic English heuristics. An unscoped single reply still accepts unscoped evidence. Ambiguous wording, repeated actions and currency formats may need manual review.
+- The local web console and `POST /api/audit` persist raw inputs in SQLite. Use redacted examples, keep the server on loopback, and use the CLI or `POST /api/guard` for checks without audit history.

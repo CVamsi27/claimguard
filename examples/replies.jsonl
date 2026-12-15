@@ -1,0 +1,2 @@
+{"turns":[{"role":"assistant","orderId":"a","text":"I issued a $25 refund."}],"toolCalls":[{"orderId":"a","toolName":"issue_refund","amountCents":2500,"status":"succeeded"}]}
+{"turns":[{"role":"assistant","orderId":"b","text":"I issued a $25 refund."}],"toolCalls":[{"orderId":"a","toolName":"issue_refund","amountCents":2500,"status":"succeeded"}]}
