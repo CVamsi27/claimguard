@@ -1,6 +1,46 @@
 # ClaimGuard
 
-MIT-licensed rules for reviewing AI support transcripts, with a local CLI and audit console.
+[![npm version](https://img.shields.io/npm/v/@veillelabs/claimguard)](https://www.npmjs.com/package/@veillelabs/claimguard)
+[![npm downloads](https://img.shields.io/npm/dm/@veillelabs/claimguard)](https://www.npmjs.com/package/@veillelabs/claimguard)
+[![Verify release](https://github.com/CVamsi27/claimguard/actions/workflows/verify.yml/badge.svg)](https://github.com/CVamsi27/claimguard/actions/workflows/verify.yml)
+![Node >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+
+MIT-licensed deterministic policy & phantom-action guardrail for AI support and voice bots, with a zero-dependency npm library (`guardAssistantReply`, `auditTranscript`), streaming CLI, and local audit console.
+
+**Try it in your browser (zero backend, zero telemetry):** [Live ClaimGuard Playground](https://cvamsi27.github.io/claimguard/)
+
+## See it in 5 seconds
+
+```sh
+$ npx @veillelabs/claimguard --format text examples/replies.jsonl
+```
+
+```text
+ClaimGuard report: checked 2 transcript(s), flagged 1 (1 issue(s))
+[CRITICAL] line 2 turn 0: phantom_action
+# exits 1 with zero raw customer text in stdout
+```
+
+```ts
+import { guardAssistantReply } from "@veillelabs/claimguard";
+
+const decision = guardAssistantReply(
+  "I refunded €25.50 to your card and added 25.5% off your next order.",
+  {
+    orderId: "ord-101",
+    toolCalls: [{ toolName: "issue_refund", orderId: "ord-101", status: "succeeded", amountCents: 2500 }],
+  },
+);
+// decision.allowed === false
+// flags both phantom_action (€25.50 != 2500 cents) and discount_cap_exceeded (25.5% > 15%)
+```
+
+## Drop-in stack integrations
+
+- **Vercel AI SDK**: [examples/integrations/vercel-ai-sdk.ts](examples/integrations/vercel-ai-sdk.ts)
+- **OpenAI / Anthropic tool loop**: [examples/integrations/openai-tool-guard.ts](examples/integrations/openai-tool-guard.ts)
+- **Voice AI webhooks (Vapi / Retell / LiveKit)**: [examples/integrations/voice-webhook-audit.ts](examples/integrations/voice-webhook-audit.ts)
 
 ## What it detects
 
@@ -28,7 +68,7 @@ npm run dev
 
 ## Offline batch check
 
-Use Node 24+. Run `node src/cli.ts examples/replies.jsonl` or pipe JSON Lines to `node src/cli.ts -`. Pass `--format json|text|sarif` (default `json`) for redacted JSON, human-readable summaries, or SARIF 2.1.0 alerts. The example flags line 2 because the refund belongs to another order. The CLI uses the built-in policy, reads one transcript per nonblank line and outputs counts, line numbers, turn indexes, finding kinds and severities. It never saves the transcript. Exit codes are 0 for clean, 1 for findings and 2 for invalid or unreadable input.
+Use **Node >=20** for the installed `@veillelabs/claimguard` CLI and library (`>=24` when running the optional SQLite audit console or executing `.ts` source files directly). Run `node src/cli.ts examples/replies.jsonl` or pipe JSON Lines to `node src/cli.ts -`. Pass `--format json|text|sarif` (default `json`) for redacted JSON, human-readable summaries, or SARIF 2.1.0 alerts. The example flags line 2 because the refund belongs to another order. The CLI uses the built-in policy, reads one transcript per nonblank line and outputs counts, line numbers, turn indexes, finding kinds and severities. It never saves the transcript. Exit codes are 0 for clean, 1 for findings and 2 for invalid or unreadable input.
 
 `npm pack` builds an ESM package with type declarations, the `claimguard` command and no runtime dependencies. Install via `npm install @veillelabs/claimguard` (or run `npx @veillelabs/claimguard --version`), and import from `@veillelabs/claimguard` for custom policies.
 

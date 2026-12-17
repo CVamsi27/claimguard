@@ -9,13 +9,15 @@ npm ci --ignore-scripts
 npm run verify
 ```
 
-- [x] Type checking, unit tests and production build on both Node versions.
+- [x] Type checking, unit tests and production build on Node 24 and 26.
+- [x] Compatibility runtime verification (`npm run build:lib && npm run smoke:package`) on Node 20 LTS and Node 22 LTS for the CLI & npm library.
 - [x] Full npm audit at the moderate threshold.
 - [x] Isolated startup from the service bundle, missing credential rejection, operator login, database write, live snapshot and restore, clean shutdown.
 - [x] Chromium at 360 and 1366 pixels behind a local TLS proxy with a test certificate.
 - [x] Exact tarball contents, isolated install, CLI exit codes 0, 1 and 2, `--format text` / `--format sarif`, ESM import and TypeScript consumer.
+- [x] Static browser playground build (`npm run build:playground`) deployed via [`.github/workflows/pages.yml`](.github/workflows/pages.yml).
 
-The [verification workflow](.github/workflows/verify.yml) uses a read-only token, pinned actions and a [Node version matrix](https://docs.github.com/en/actions/tutorials/build-and-test-code/nodejs). It also validates SARIF 2.1.0 output and [release.yml](.github/workflows/release.yml).
+The [verification workflow](.github/workflows/verify.yml) uses a read-only token, pinned actions and a [Node version matrix](https://docs.github.com/en/actions/tutorials/build-and-test-code/nodejs) (`24`/`26` full verification + `20`/`22` compiled package runtime compatibility). It also validates SARIF 2.1.0 output, the static playground build, [release.yml](.github/workflows/release.yml), and [pages.yml](.github/workflows/pages.yml).
 
 ## Single-operator service
 

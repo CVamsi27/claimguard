@@ -37,7 +37,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=24"
+    "node": ">=20"
   },
   "scripts": {
     "verify": "npm run typecheck && npm test && npm run build && npm run smoke:service && npm run smoke:package && npm audit --audit-level=moderate",
@@ -45,6 +45,7 @@
     "dev": "node scripts/dev.mjs",
     "start": "node dist/server/index.mjs",
     "build": "npm run build:lib && vite build && npm run build:service",
+    "build:playground": "vite build --config vite.playground.config.ts",
     "build:service": "esbuild index=src/server/production.ts scripts/snapshot.mjs scripts/scrub-historical-transcripts.mjs --bundle --platform=node --target=node24 --format=esm --entry-names=[name] --out-extension:.js=.mjs --outdir=dist/server",
     "smoke:service": "node scripts/smoke-service.mjs",
     "snapshot": "node scripts/snapshot.mjs",
