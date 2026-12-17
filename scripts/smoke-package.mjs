@@ -46,7 +46,7 @@ try {
   ]);
   const bin = join(dir, "node_modules/.bin/claimguard");
   const source =
-    'import { guardAssistantReply } from "claimguard"; const decision=guardAssistantReply("I have issued a refund."); if (decision.allowed) throw Error("missing finding");';
+    'import { guardAssistantReply } from "@veillelabs/claimguard"; const decision=guardAssistantReply("I have issued a refund."); if (decision.allowed) throw Error("missing finding");';
   const line = JSON.stringify({
     turns: [{ role: "assistant", text: "Private. I have issued a refund." }],
   });
