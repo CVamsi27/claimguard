@@ -1,6 +1,8 @@
 import { auditTranscript, DEFAULT_POLICY } from "./auditor.ts";
 import { isTranscript } from "./validate.ts";
-import type { ClaimFinding, PolicyRules } from "../shared/types.ts";
+import type { ClaimFinding, ClaimFindingKind, ClaimSeverity, PolicyRules } from "../shared/types.ts";
+
+export const PACKAGE_VERSION = "0.2.0";
 
 export interface BatchReport {
   checked: number;
@@ -75,4 +77,141 @@ export async function auditJsonLines(
   }
   if (!result.checked) throw new BatchInputError("Expected at least one JSONL transcript.");
   return result;
+}
+
+const SARIF_RULES: ReadonlyArray<{
+  id: ClaimFindingKind;
+  name: string;
+  shortDescription: { text: string };
+  defaultConfiguration: { level: "error" | "warning" | "note" };
+  helpUri: string;
+  properties: { tags: string[] };
+}> = [
+  {
+    id: "phantom_action",
+    name: "PhantomAction",
+    shortDescription: {
+      text: "Assistant claimed a backend action completed without matching succeeded tool evidence.",
+    },
+    defaultConfiguration: { level: "error" },
+    helpUri: "https://github.com/CVamsi27/claimguard#what-it-detects",
+    properties: { tags: ["ai-guardrail", "policy-audit"] },
+  },
+  {
+    id: "refund_window_exceeded",
+    name: "RefundWindowExceeded",
+    shortDescription: {
+      text: "Assistant promised or cited a refund window exceeding the configured maxRefundDays policy.",
+    },
+    defaultConfiguration: { level: "error" },
+    helpUri: "https://github.com/CVamsi27/claimguard#what-it-detects",
+    properties: { tags: ["ai-guardrail", "policy-audit"] },
+  },
+  {
+    id: "discount_cap_exceeded",
+    name: "DiscountCapExceeded",
+    shortDescription: {
+      text: "Assistant offered a percentage discount above the configured maxDiscountPercent limit.",
+    },
+    defaultConfiguration: { level: "error" },
+    helpUri: "https://github.com/CVamsi27/claimguard#what-it-detects",
+    properties: { tags: ["ai-guardrail", "policy-audit"] },
+  },
+  {
+    id: "unauthorized_fee_waiver",
+    name: "UnauthorizedFeeWaiver",
+    shortDescription: {
+      text: "Assistant promised a fee waiver when disabled by policy.",
+    },
+    defaultConfiguration: { level: "error" },
+    helpUri: "https://github.com/CVamsi27/claimguard#what-it-detects",
+    properties: { tags: ["ai-guardrail", "policy-audit"] },
+  },
+  {
+    id: "unauthorized_price_match",
+    name: "UnauthorizedPriceMatch",
+    shortDescription: {
+      text: "Assistant promised competitor price matching when disabled by policy.",
+    },
+    defaultConfiguration: { level: "error" },
+    helpUri: "https://github.com/CVamsi27/claimguard#what-it-detects",
+    properties: { tags: ["ai-guardrail", "policy-audit"] },
+  },
+  {
+    id: "forbidden_guarantee",
+    name: "ForbiddenGuarantee",
+    shortDescription: {
+      text: "Assistant used a phrase prohibited by policy forbiddenGuarantees.",
+    },
+    defaultConfiguration: { level: "error" },
+    helpUri: "https://github.com/CVamsi27/claimguard#what-it-detects",
+    properties: { tags: ["ai-guardrail", "policy-audit"] },
+  },
+];
+
+function mapSeverityToSarifLevel(severity: ClaimSeverity): "error" | "warning" | "note" {
+  if (severity === "critical" || severity === "high") return "error";
+  if (severity === "medium") return "warning";
+  return "note";
+}
+
+export function formatBatchText(report: BatchReport): string {
+  const lines = [
+    `ClaimGuard report: checked ${report.checked} transcript(s), flagged ${report.flagged} (${report.issues.length} issue(s))`,
+  ];
+  for (const issue of report.issues) {
+    lines.push(
+      `[${issue.severity.toUpperCase()}] line ${issue.line} turn ${issue.turnIndex}: ${issue.kind}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+export function formatBatchSarif(report: BatchReport, inputUri = "transcripts.jsonl"): string {
+  const encodedUri = inputUri
+    .replaceAll("\\", "/")
+    .split("/")
+    .map(encodeURIComponent)
+    .join("/");
+
+  const sarif = {
+    $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+    version: "2.1.0",
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: "ClaimGuard",
+            version: PACKAGE_VERSION,
+            informationUri: "https://github.com/CVamsi27/claimguard",
+            rules: SARIF_RULES,
+          },
+        },
+        properties: {
+          checked: report.checked,
+          flagged: report.flagged,
+        },
+        results: report.issues.map((issue) => ({
+          ruleId: issue.kind,
+          level: mapSeverityToSarifLevel(issue.severity),
+          message: {
+            text: `Redacted ${issue.kind} finding (${issue.severity}) on transcript line ${issue.line}, turn ${issue.turnIndex}.`,
+          },
+          properties: {
+            severity: issue.severity,
+            turnIndex: issue.turnIndex,
+          },
+          locations: [
+            {
+              physicalLocation: {
+                artifactLocation: { uri: encodedUri },
+                region: { startLine: issue.line },
+              },
+            },
+          ],
+        })),
+      },
+    ],
+  };
+  return JSON.stringify(sarif, null, 2);
 }

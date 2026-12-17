@@ -28,7 +28,7 @@ npm run dev
 
 ## Offline batch check
 
-Use Node 24+. Run `node src/cli.ts examples/replies.jsonl` or pipe JSON Lines to `node src/cli.ts -`. The example flags line 2 because the refund belongs to another order. The CLI uses the built-in policy, reads one transcript per nonblank line and outputs counts, line numbers, turn indexes, finding kinds and severities. It never saves the transcript. Exit codes are 0 for clean, 1 for findings and 2 for invalid or unreadable input.
+Use Node 24+. Run `node src/cli.ts examples/replies.jsonl` or pipe JSON Lines to `node src/cli.ts -`. Pass `--format json|text|sarif` (default `json`) for redacted JSON, human-readable summaries, or SARIF 2.1.0 alerts. The example flags line 2 because the refund belongs to another order. The CLI uses the built-in policy, reads one transcript per nonblank line and outputs counts, line numbers, turn indexes, finding kinds and severities. It never saves the transcript. Exit codes are 0 for clean, 1 for findings and 2 for invalid or unreadable input.
 
 `npm pack` builds an ESM package with type declarations, the `claimguard` command and no runtime dependencies. Install via `npm install @veillelabs/claimguard` (or run `npx @veillelabs/claimguard --version`), and import from `@veillelabs/claimguard` for custom policies.
 
@@ -45,7 +45,7 @@ const decision = guardAssistantReply("I've issued a $25 refund.", {
 
 - Supply verified backend logs. Explicit `actionType` takes precedence over the built-in list of exact tool names. A successful status lookup alone does not count.
 - Order IDs must match on both sides when supplied. For a transcript with several assistant replies, attach the exact `turnIndex` to each action or give both sides ISO timestamps with a timezone. A later action cannot support an earlier claim. Indexes must increase in transcript order.
-- An explicit dollar amount in a recognized refund claim must agree with `amountCents`. These checks are deterministic English heuristics. An unscoped single reply still accepts unscoped evidence. Ambiguous wording, repeated actions and currency formats may need manual review.
+- An explicit currency amount (`$`, `€`, or `£`) in a recognized refund or credit claim must agree with `amountCents`. Active `"refunded"`, `"canceled"`/`"cancelled"`, decimal percentage discounts (such as `25.5% off`), and repeated guarantee phrases are all checked. These checks are deterministic English heuristics. An unscoped single reply still accepts unscoped evidence. Ambiguous wording, repeated actions and additional currency formats may need manual review.
 - `POST /api/audit` processes text on the server. Its immediate response includes findings and the conversation ID. It stores a summary with a generated ID, outcome, severity, count and time. `GET /api/audits` returns summaries only. Older databases can still contain raw inputs. Use private batch or the CLI to keep text off the server. `POST /api/guard` returns a decision without saving an audit.
 
 ## Private browser batches and reusable policies
@@ -55,7 +55,7 @@ Open **Private batch** after starting the local console. Try two examples or cho
 The initial policy is the one saved in the console. Load a JSON policy for a temporary override or download the effective policy for the CLI. Policy files fill omitted fields from the built-in defaults in both modes. The HTTP policy editor applies patches to the currently saved policy. Unknown fields, malformed lists and out-of-range limits are rejected.
 
 ```sh
-node src/cli.ts --policy examples/policy.json examples/replies.jsonl
+node src/cli.ts --policy examples/policy.json --format sarif examples/replies.jsonl
 ```
 
-The package exports `parsePolicy(patch)` and `auditJsonLines(lines, policy)`. The latter accepts a sync or async iterable of individual lines and returns the same redacted report as the CLI. For larger datasets, use the streaming CLI, which keeps the findings in memory.
+The package exports `parsePolicy(patch)`, `auditJsonLines(lines, policy)`, `formatBatchText(report)`, and `formatBatchSarif(report, inputUri)`. `auditJsonLines` accepts a sync or async iterable of individual lines and returns the same redacted report as the CLI. For larger datasets, use the streaming CLI, which keeps the findings in memory.

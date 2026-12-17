@@ -83,3 +83,55 @@ test("browser and Node JSONL inputs share redacted results and keep physical lin
   });
   await assert.rejects(core.auditJsonLines(["  "]), /at least one/);
 });
+
+test("CLI --format text and --format=sarif emit redacted reports and reject invalid formats", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "cg-fmt-"));
+  t.after(() => rmSync(root, { recursive: true }));
+  const policyFile = join(root, "policy.json");
+  writeFileSync(policyFile, JSON.stringify(rules));
+
+  const textRes = spawnSync(
+    process.execPath,
+    ["src/cli.ts", "--policy", policyFile, "--format", "text", "-"],
+    { encoding: "utf8", input: transcript },
+  );
+  assert.equal(textRes.status, 1);
+  assert.match(textRes.stdout, /ClaimGuard report: checked 1 transcript\(s\), flagged 1 \(2 issue\(s\)\)/);
+  assert.match(textRes.stdout, /discount_cap_exceeded/);
+  assert.match(textRes.stdout, /forbidden_guarantee/);
+  assert.doesNotMatch(textRes.stdout, /private|secret-ID|12%/);
+
+  const sarifRes = spawnSync(
+    process.execPath,
+    ["src/cli.ts", `--policy=${policyFile}`, "--format=sarif", "-"],
+    { encoding: "utf8", input: transcript },
+  );
+  assert.equal(sarifRes.status, 1);
+  assert.doesNotMatch(sarifRes.stdout, /private|secret-ID|12%/);
+  const sarif = JSON.parse(sarifRes.stdout) as {
+    version: string;
+    runs: Array<{
+      tool: { driver: { name: string; version: string; rules: Array<{ id: string }> } };
+      results: Array<{ ruleId: string; locations: Array<{ physicalLocation: { artifactLocation: { uri: string } } }> }>;
+    }>;
+  };
+  assert.equal(sarif.version, "2.1.0");
+  assert.equal(sarif.runs[0]?.tool.driver.name, "ClaimGuard");
+  assert.equal(sarif.runs[0]?.tool.driver.version, "0.2.0");
+  assert.equal(sarif.runs[0]?.tool.driver.rules.length, 6);
+  assert.deepEqual(
+    sarif.runs[0]?.results.map((r) => r.ruleId),
+    ["discount_cap_exceeded", "forbidden_guarantee"],
+  );
+  assert.equal(
+    sarif.runs[0]?.results[0]?.locations[0]?.physicalLocation.artifactLocation.uri,
+    "stdin.jsonl",
+  );
+
+  const badFormat = spawnSync(process.execPath, ["src/cli.ts", "--format=xml", "-"], {
+    encoding: "utf8",
+    input: transcript,
+  });
+  assert.equal(badFormat.status, 2);
+  assert.equal(badFormat.stdout, "");
+});

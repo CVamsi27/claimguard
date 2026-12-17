@@ -1,6 +1,6 @@
 # ClaimGuard release checklist
 
-## Verification on 2026-12-15
+## Verification on 2026-12-17
 
 Run from a clean checkout with Node 24 or 26 and npm. The verification command stops at the first failed gate. Rerun after changing code or the lockfile.
 
@@ -9,13 +9,13 @@ npm ci --ignore-scripts
 npm run verify
 ```
 
-- [x] Type checking, 24 tests and production build on both Node versions.
+- [x] Type checking, unit tests and production build on both Node versions.
 - [x] Full npm audit at the moderate threshold.
 - [x] Isolated startup from the service bundle, missing credential rejection, operator login, database write, live snapshot and restore, clean shutdown.
 - [x] Chromium at 360 and 1366 pixels behind a local TLS proxy with a test certificate.
-- [x] Exact tarball contents, isolated install, CLI exit codes 0, 1 and 2, ESM import and TypeScript consumer.
+- [x] Exact tarball contents, isolated install, CLI exit codes 0, 1 and 2, `--format text` / `--format sarif`, ESM import and TypeScript consumer.
 
-The [verification workflow](.github/workflows/verify.yml) uses a read-only token, pinned actions and a [Node version matrix](https://docs.github.com/en/actions/tutorials/build-and-test-code/nodejs). It runs verification only. The browser rehearsal is separate.
+The [verification workflow](.github/workflows/verify.yml) uses a read-only token, pinned actions and a [Node version matrix](https://docs.github.com/en/actions/tutorials/build-and-test-code/nodejs). It also validates SARIF 2.1.0 output and [release.yml](.github/workflows/release.yml).
 
 ## Single-operator service
 
@@ -59,7 +59,9 @@ Keep encrypted copies off the service host. Rehearse a restore with outbound act
 - [deploy/Caddyfile.example](deploy/Caddyfile.example) configures TLS termination with `no-store` API caching and strips `Authorization` and `Cookie` headers from logs.
 - [.env.example](.env.example) documents local and production runtime environment variables.
 
-## npm release
+## npm release & Trusted Publishing
+
+[`.github/workflows/release.yml`](.github/workflows/release.yml) publishes via npm OIDC Trusted Publishing (`id-token: write` + `npm publish --provenance --access public`) when a GitHub Release matching `"v" + package.json.version` is published. Before first use, add GitHub Actions Trusted Publisher (`CVamsi27` / `claimguard` / `release.yml`) on npmjs.com package access settings. For manual dry-run verification, use `npm publish --access public --dry-run` or `workflow_dispatch` with `dry_run=true`.
 
 From the verified checkout run `npm pack --dry-run` and `npm pack --pack-destination "$RELEASE_DIRECTORY"` using a private staging directory. Inspect the exact version and integrity hash. Confirm registry ownership and the intended public package name before authorizing publication. Pin the verified version in consumers. Roll back by restoring the last known-good dependency and lockfile. For a first release, disable the new integration until a fixed version passes verification.
 
