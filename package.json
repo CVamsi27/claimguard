@@ -1,5 +1,5 @@
 {
-  "name": "claimguard",
+  "name": "@veillelabs/claimguard",
   "version": "0.1.0",
   "license": "MIT",
   "description": "Open-core AI support and voice bot unauthorized promise, phantom action, and policy-breach auditor.",
@@ -21,6 +21,9 @@
     "claimguard"
   ],
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": {
       "types": "./dist/lib/core/index.d.ts",

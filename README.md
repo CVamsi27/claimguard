@@ -30,10 +30,10 @@ npm run dev
 
 Use Node 24+. Run `node src/cli.ts examples/replies.jsonl` or pipe JSON Lines to `node src/cli.ts -`. The example flags line 2 because the refund belongs to another order. The CLI uses the built-in policy, reads one transcript per nonblank line and outputs counts, line numbers, turn indexes, finding kinds and severities. It never saves the transcript. Exit codes are 0 for clean, 1 for findings and 2 for invalid or unreadable input.
 
-`npm pack` builds an ESM package with type declarations, the `claimguard` command and no runtime dependencies. After local installation, use the library directly for custom policies.
+`npm pack` builds an ESM package with type declarations, the `claimguard` command and no runtime dependencies. Install via `npm install @veillelabs/claimguard` (or run `npx @veillelabs/claimguard --version`), and import from `@veillelabs/claimguard` for custom policies.
 
 ```ts
-import { guardAssistantReply } from "claimguard";
+import { guardAssistantReply } from "@veillelabs/claimguard";
 
 const decision = guardAssistantReply("I've issued a $25 refund.", {
   orderId: "a",
