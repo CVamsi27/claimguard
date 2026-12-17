@@ -23,7 +23,8 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: npm run verify
-      - name: Validate SARIF output and release workflow
+      - run: npm run build:playground
+      - name: Validate SARIF output and workflows
         run: |
           set +e
           node dist/lib/cli.js --format sarif examples/replies.jsonl > claimguard.sarif
@@ -31,8 +32,9 @@ jobs:
           set -e
           CLI_CODE="$code" node --input-type=module -e '
             import assert from "node:assert/strict";
-            import { readFileSync } from "node:fs";
+            import { existsSync, readFileSync } from "node:fs";
             assert.equal(Number(process.env.CLI_CODE), 1);
+            assert.equal(existsSync("dist/playground/index.html"), true);
             const sarif = JSON.parse(readFileSync("claimguard.sarif", "utf8"));
             assert.equal(sarif.version, "2.1.0");
             const run = sarif.runs[0];
@@ -42,8 +44,31 @@ jobs:
             const releaseWf = readFileSync(".github/workflows/release.yml", "utf8");
             assert.match(releaseWf, /actions\/checkout@[0-9a-f]{40}/);
             assert.match(releaseWf, /actions\/setup-node@[0-9a-f]{40}/);
+            const pagesWf = readFileSync(".github/workflows/pages.yml", "utf8");
+            assert.match(pagesWf, /actions\/configure-pages@[0-9a-f]{40}/);
+            assert.match(pagesWf, /actions\/upload-pages-artifact@[0-9a-f]{40}/);
+            assert.match(pagesWf, /actions\/deploy-pages@[0-9a-f]{40}/);
           '
-          ruby -ryaml -e 'YAML.load_file(".github/workflows/release.yml")'
+          ruby -ryaml -e '[".github/workflows/release.yml", ".github/workflows/pages.yml"].each { |f| YAML.load_file(f) }'
+
+  compat-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm run build:lib
+      - run: npm run smoke:package
 
   container:
     runs-on: ubuntu-latest

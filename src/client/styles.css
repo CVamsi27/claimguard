@@ -192,3 +192,9 @@ button.secondary {
 .batch input[type="file"] { max-width: 100%; padding: 14px; border-style: dashed; }
 .batch-totals { display: flex; flex-wrap: wrap; gap: 20px; background: #f3f5f8; padding: 14px; border-radius: 8px; font-size: 13px; }
 .batch-totals strong { display: block; font-size: 24px; }
+.playground-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pill-link { color: #16202a; text-decoration: none; }
+.pill-link:hover { background: #cbd5e1; }
+.snippet-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.snippet-header h3 { margin: 0; }
+.code-snippet { margin: 0; padding: 12px; background: #0f172a; color: #e2e8f0; border-radius: 8px; font-size: 12px; line-height: 1.5; overflow-x: auto; }
