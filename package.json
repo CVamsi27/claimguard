@@ -5,7 +5,7 @@
   "description": "Open-core AI support and voice bot unauthorized promise, phantom action, and policy-breach auditor.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/CVamsi27/claimguard.git"
+    "url": "git+https://github.com/CVamsi27/claimguard.git"
   },
   "homepage": "https://github.com/CVamsi27/claimguard#readme",
   "bugs": {
@@ -66,6 +66,6 @@
   },
   "types": "./dist/lib/core/index.d.ts",
   "bin": {
-    "claimguard": "./dist/lib/cli.js"
+    "claimguard": "dist/lib/cli.js"
   }
 }
