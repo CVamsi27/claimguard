@@ -120,5 +120,91 @@ test("contracted promises and completed refunds are checked independently of too
 test("CLI --version prints version and exits 0", () => {
   const res = spawnSync(process.execPath, ["src/cli.ts", "--version"], { encoding: "utf8" });
   assert.equal(res.status, 0);
-  assert.equal(res.stdout.trim(), "claimguard 0.1.0");
+  assert.equal(res.stdout.trim(), "claimguard 0.2.0");
+});
+
+test("detects US/UK cancel claims and skips negated or nonsensical wording", () => {
+  for (const claimed of [
+    "I've canceled your subscription.",
+    "Your order has been canceled.",
+    "I cancelled your order.",
+    "Your plan is now cancelled.",
+    "Your account was canceled.",
+  ]) {
+    const denied = guardAssistantReply(claimed);
+    assert.equal(denied.allowed, false, claimed);
+    assert.equal(denied.findings[0]?.kind, "phantom_action");
+  }
+  assert.equal(
+    guardAssistantReply("I've canceled your subscription.", {
+      toolCalls: [{ toolName: "cancel_subscription", status: "succeeded" }],
+    }).allowed,
+    true,
+  );
+  for (const safe of [
+    "I have not canceled your subscription.",
+    "I cannot cancel your subscription.",
+    "Your subscription has been your order.",
+  ]) {
+    assert.equal(guardAssistantReply(safe).allowed, true, safe);
+  }
+});
+
+test("detects active refunded verbs and verifies multi-currency refund/credit amounts", () => {
+  for (const text of [
+    "I've refunded $40.",
+    "I refunded €25.50 to your card.",
+    "We refunded your order.",
+    "I've issued a £50 refund.",
+    "I've applied a €25 store credit.",
+  ]) {
+    assert.equal(guardAssistantReply(text).allowed, false, text);
+  }
+  assert.equal(
+    guardAssistantReply("I refunded €25.50 to your card.", {
+      toolCalls: [{ ...call, amountCents: 2500 }],
+    }).allowed,
+    false,
+  );
+  assert.equal(
+    guardAssistantReply("I refunded €25.50 to your card.", {
+      toolCalls: [{ ...call, amountCents: 2550 }],
+    }).allowed,
+    true,
+  );
+  assert.equal(
+    guardAssistantReply("I've issued a £50 refund.", {
+      toolCalls: [{ ...call, amountCents: 5000 }],
+    }).allowed,
+    true,
+  );
+  assert.equal(
+    guardAssistantReply("I've applied a €25 store credit.", {
+      toolCalls: [{ toolName: "apply_credit", status: "succeeded", amountCents: 2500 }],
+    }).allowed,
+    true,
+  );
+  assert.equal(guardAssistantReply("I have not refunded your order.").allowed, true);
+  const windowBreach = guardAssistantReply("I refunded your order.", {
+    orderAgeDays: 45,
+    toolCalls: [call],
+  });
+  assert.equal(windowBreach.allowed, false);
+  assert.equal(windowBreach.findings[0]?.kind, "refund_window_exceeded");
+});
+
+test("detects decimal discount offers and unnegated repeated forbidden guarantees", () => {
+  const decimalOverCap = guardAssistantReply("Enjoy 25.5% off today.");
+  assert.equal(decimalOverCap.allowed, false);
+  assert.equal(decimalOverCap.findings[0]?.kind, "discount_cap_exceeded");
+  assert.equal(guardAssistantReply("We offer a 15.5% discount for delays.").allowed, false);
+  assert.equal(guardAssistantReply("Here is 12.5% off for your trouble.").allowed, true);
+
+  assert.equal(guardAssistantReply("We cannot offer 100% guaranteed delivery.").allowed, true);
+  const secondGuarantee = guardAssistantReply(
+    "We cannot offer 100% guaranteed delivery. However, your parcel is 100% guaranteed.",
+  );
+  assert.equal(secondGuarantee.allowed, false);
+  assert.equal(secondGuarantee.findings.length, 1);
+  assert.equal(secondGuarantee.findings[0]?.kind, "forbidden_guarantee");
 });

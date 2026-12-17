@@ -45,6 +45,7 @@ try {
     join(dir, artifact.filename),
   ]);
   const bin = join(dir, "node_modules/.bin/claimguard");
+  assert.equal(run(bin, ["--version"]).trim(), "claimguard 0.2.0");
   const source =
     'import { guardAssistantReply } from "@veillelabs/claimguard"; const decision=guardAssistantReply("I have issued a refund."); if (decision.allowed) throw Error("missing finding");';
   const line = JSON.stringify({
@@ -53,6 +54,14 @@ try {
   const report = run(bin, ["-"], 1, dir, line);
   assert.equal(JSON.parse(report).flagged, 1);
   assert.doesNotMatch(report, /Private/);
+  const textReport = run(bin, ["--format", "text", "-"], 1, dir, line);
+  assert.match(textReport, /phantom_action/);
+  assert.doesNotMatch(textReport, /Private/);
+  const sarifReport = run(bin, ["--format=sarif", "-"], 1, dir, line);
+  const sarif = JSON.parse(sarifReport);
+  assert.equal(sarif.version, "2.1.0");
+  assert.equal(sarif.runs[0].tool.driver.version, "0.2.0");
+  assert.doesNotMatch(sarifReport, /Private/);
   run(bin, ["-"], 2, dir, "invalid");
   run(bin, ["-"], 0, dir, JSON.stringify({ turns: [{ role: "assistant", text: "hello" }] }));
   writeFileSync(join(dir, "consumer.mts"), source);

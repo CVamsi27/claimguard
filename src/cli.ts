@@ -1,39 +1,103 @@
 #!/usr/bin/env node
 import { createReadStream, readFileSync } from "node:fs";
+import { basename, isAbsolute, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { auditJsonLines, BatchInputError, parsePolicy } from "./core/index.ts";
+import {
+  auditJsonLines,
+  BatchInputError,
+  formatBatchSarif,
+  formatBatchText,
+  PACKAGE_VERSION,
+  parsePolicy,
+} from "./core/index.ts";
 
-const usage = "Usage: claimguard [--policy rules.json] [--version] <transcripts.jsonl | ->";
+type OutputFormat = "json" | "text" | "sarif";
+
+const VALID_FORMATS = new Set<OutputFormat>(["json", "text", "sarif"]);
+const usage =
+  "Usage: claimguard [--policy rules.json] [--format json|text|sarif] [--version] <transcripts.jsonl | ->";
+
+function safeSarifUri(target: string): string {
+  if (target === "-") return "stdin.jsonl";
+  const rel = relative(process.cwd(), resolve(target));
+  if (rel && !rel.startsWith("..") && !isAbsolute(rel)) {
+    return rel;
+  }
+  return basename(target);
+}
+
+function parseArgs(argv: string[]) {
+  let policyFile: string | undefined;
+  let format: OutputFormat | undefined;
+  const positional: string[] = [];
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === "--policy" || arg.startsWith("--policy=")) {
+      if (policyFile !== undefined) throw new BatchInputError(usage);
+      const value = arg.includes("=") ? arg.slice(9) : argv[++i];
+      if (!value || value.startsWith("-")) throw new BatchInputError(usage);
+      policyFile = value;
+      continue;
+    }
+    if (arg === "--format" || arg.startsWith("--format=")) {
+      if (format !== undefined) throw new BatchInputError(usage);
+      const value = arg.includes("=") ? arg.slice(9) : argv[++i];
+      if (!value || !VALID_FORMATS.has(value as OutputFormat)) {
+        throw new BatchInputError(usage);
+      }
+      format = value as OutputFormat;
+      continue;
+    }
+    if (arg.startsWith("-") && arg !== "-") {
+      throw new BatchInputError(usage);
+    }
+    positional.push(arg);
+  }
+
+  if (positional.length !== 1) {
+    throw new BatchInputError(usage);
+  }
+
+  return {
+    target: positional[0]!,
+    policyFile,
+    format: format ?? "json",
+  };
+}
 
 async function main(args: string[]) {
-  if (args.length === 1 && ["--help", "-h"].includes(args[0])) {
+  if (args.length === 1 && ["--help", "-h"].includes(args[0]!)) {
     console.log(usage);
     return 0;
   }
-  if (args.length === 1 && ["--version", "-V", "-v"].includes(args[0])) {
-    console.log("claimguard 0.1.0");
+  if (args.length === 1 && ["--version", "-V", "-v"].includes(args[0]!)) {
+    console.log(`claimguard ${PACKAGE_VERSION}`);
     return 0;
   }
-  const index = args.indexOf("--policy");
+
+  const parsed = parseArgs(args);
   let policy;
-  if (index >= 0) {
-    const file = args[index + 1];
-    if (!file || file.startsWith("-")) throw new BatchInputError(usage);
+  if (parsed.policyFile !== undefined) {
     try {
-      policy = parsePolicy(JSON.parse(readFileSync(file, "utf8")));
+      policy = parsePolicy(JSON.parse(readFileSync(parsed.policyFile, "utf8")));
     } catch (err) {
       if (err instanceof BatchInputError) throw err;
       throw new BatchInputError("Could not read policy JSON.");
     }
-    args.splice(index, 2);
   }
-  if (args.length !== 1 || (args[0].startsWith("-") && args[0] !== "-"))
-    throw new BatchInputError(usage);
-  const input = args[0] === "-" ? process.stdin : createReadStream(args[0]);
+
+  const input = parsed.target === "-" ? process.stdin : createReadStream(parsed.target);
   const lines = createInterface({ input, crlfDelay: Infinity });
   try {
     const result = await auditJsonLines(lines, policy);
-    console.log(JSON.stringify(result, null, 2));
+    if (parsed.format === "text") {
+      console.log(formatBatchText(result));
+    } else if (parsed.format === "sarif") {
+      console.log(formatBatchSarif(result, safeSarifUri(parsed.target)));
+    } else {
+      console.log(JSON.stringify(result, null, 2));
+    }
     return result.flagged ? 1 : 0;
   } finally {
     lines.close();

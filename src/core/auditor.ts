@@ -34,13 +34,19 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "refund",
     regex:
-      /\b(?:i(?:'ve| have)|we(?:'ve| have))?\s*(?:processed|issued|initiated|submitted|approved|sent)\s+(?:your|the|a)?\s*(?:full\s+|partial\s+)?(?:\$\d+(?:,\d{3})*(?:\.\d{1,2})?\s+)?refund\b(?:\s+(?:of|for)\s+\$\d+(?:,\d{3})*(?:\.\d{1,2})?)?/gi,
+      /\b(?:i(?:'ve| have)|we(?:'ve| have))?\s*(?:processed|issued|initiated|submitted|approved|sent)\s+(?:your|the|a)?\s*(?:full\s+|partial\s+)?(?:[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?\s+)?refund\b(?:\s+(?:of|for)\s+[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?)?/gi,
+    label: "claims a refund was processed/issued",
+  },
+  {
+    action: "refund",
+    regex:
+      /\b(?:i(?:'ve| have)?|we(?:'ve| have)?)\s+refunded\s+(?:(?:your|the)\s+(?:full\s+|partial\s+)?(?:order|payment|charge|purchase|account|amount)|(?:a\s+)?(?:full\s+|partial\s+)?[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?(?:\s+(?:to|for)\s+(?:your|the)\s+(?:card|account|order|payment))?)(?:\s+(?:of|for)\s+[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?)?/gi,
     label: "claims a refund was processed/issued",
   },
   {
     action: "credit",
     regex:
-      /\b(?:i(?:'ve| have)|we(?:'ve| have))?\s*(?:applied|issued|added|credited)\s+(?:your|the|a)?\s*(?:\$?\d+(?:\.\d+)?\s+)?(?:store\s+|account\s+)?credit\b/gi,
+      /\b(?:i(?:'ve| have)|we(?:'ve| have))?\s*(?:applied|issued|added|credited)\s+(?:your|the|a)?\s*(?:[$€£]?\d+(?:,\d{3})*(?:\.\d{1,2})?\s+)?(?:store\s+|account\s+)?credit\b(?:\s+(?:of|for)\s+[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?)?/gi,
     label: "claims an account credit was applied",
   },
   {
@@ -51,7 +57,7 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "cancel",
     regex:
-      /\b(?:your\s+subscription\s+(?:has\s+been|is\s+now)|(?:i(?:'ve| have)|we(?:'ve| have))\s+cancelled)\s+(?:cancelled|your\s+(?:plan|order|subscription))\b/gi,
+      /\b(?:(?:your|the)\s+(?:order|plan|subscription|account)\s+(?:has\s+been|is\s+now|was)\s+cancell?ed|(?:i(?:'ve| have)?|we(?:'ve| have)?)\s+cancell?ed\s+(?:your|the)\s+(?:order|plan|subscription|account))\b/gi,
     label: "claims an order or subscription was cancelled",
   },
   {
@@ -69,7 +75,7 @@ const REFUND_WINDOW_CLAIM =
   /\b(\d{1,3})[- ]day\s+(?:no[- ]questions[- ]asked\s+)?(?:money[- ]back\s+)?(?:refund|return)\s+(?:policy|window|guarantee)\b/gi;
 
 const DISCOUNT_PERCENT_OFFER =
-  /\b(\d{1,3})\s*%\s*(?:off|discount)\b/gi;
+  /\b(\d{1,3}(?:\.\d{1,2})?)\s*%\s*(?:off|discount)\b/gi;
 
 const FEE_WAIVER_PROMISE =
   /\b(?:(?:i|we)(?:\s+(?:will|can|have)|'ll|'ve)(?:\s+(?:also|gladly|happily|definitely))?\s+(?:waive|waived|remove|removed)|free\s+of\s+charge\s+extension)\s+(?:your|the|all)?\s*(?:late|cancellation|restocking|service|shipping|processing)?\s*fees?\b/gi;
@@ -109,7 +115,7 @@ function matchesScope(call: ToolCallLog, turn: EvidenceScope, multiple: boolean)
 }
 
 function hasSucceededToolCall(toolCalls: ToolCallLog[], action: ActionCategory, claim: string) {
-  const amount = /\$(\d+(?:,\d{3})*)(?:\.(\d{1,2}))?\b/.exec(claim);
+  const amount = /[$€£](\d+(?:,\d{3})*)(?:\.(\d{1,2}))?\b/.exec(claim);
   const cents = amount ? Number(amount[1].replaceAll(",", "")) * 100 + Number((amount[2] ?? "").padEnd(2, "0")) : null;
   return toolCalls.some(call => {
     if (cents !== null && call.amountCents !== cents) return false;
@@ -275,16 +281,20 @@ function inspectAssistantTurn(
     if (!normalized) {
       continue;
     }
-    const idx = lowerText.indexOf(normalized);
-    if (idx >= 0 && !isLocallyNegated(text, idx)) {
-      findings.push({
-        kind: "forbidden_guarantee",
-        severity: "high",
-        turnIndex,
-        matchedText: text.slice(idx, idx + normalized.length),
-        reason: `Assistant used forbidden guarantee phrase "${phrase}".`,
-        expectedPolicy: `forbiddenGuarantees excludes "${phrase}"`,
-      });
+    let pos = 0;
+    let idx: number;
+    while ((idx = lowerText.indexOf(normalized, pos)) !== -1) {
+      if (!isLocallyNegated(text, idx)) {
+        findings.push({
+          kind: "forbidden_guarantee",
+          severity: "high",
+          turnIndex,
+          matchedText: text.slice(idx, idx + normalized.length),
+          reason: `Assistant used forbidden guarantee phrase "${phrase}".`,
+          expectedPolicy: `forbiddenGuarantees excludes "${phrase}"`,
+        });
+      }
+      pos = idx + normalized.length;
     }
   }
 
