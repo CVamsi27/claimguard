@@ -44,7 +44,7 @@ const decision = guardAssistantReply(
 Copy [refund.test.mjs](examples/refund.test.mjs) into a trusted Node 20+ project. Use synthetic replies first. There is no API key or model call.
 
 ```sh
-npm install --save-dev --save-exact @veillelabs/claimguard@0.2.1
+npm install --save-dev --save-exact @veillelabs/claimguard@0.2.2
 node --test refund.test.mjs
 ```
 
@@ -103,6 +103,7 @@ const decision = guardAssistantReply("I've issued a $25 refund.", {
 - Order IDs must match on both sides when supplied. For a transcript with several assistant replies, attach the exact `turnIndex` to each action or give both sides ISO timestamps with a timezone. A later action cannot support an earlier claim. Indexes must increase in transcript order.
 - Explicit currency amounts (`$`, `€` or `£`) in recognized refund or credit claims must match `amountCents`. Refunds also accept amounts with exactly two decimal places and no currency symbol, such as `I refunded 50.00`. Plain counts and order numbers are excluded.
 - Passive confirmations such as `Your refund of $42 has been processed` and `$420 has been refunded` require the same successful evidence as active claims. The guard also checks amounts in `I refunded you $50` and `Your refund was processed for $50`. It compares cents without currency conversion.
+- An order-first confirmation like `ORD-1001 has been refunded ($49.99)` requires the matching `ORD-<digits>` identifier in both the supplied evidence scope and the successful call, plus the matching amount. Keep using structured order IDs for other formats. A message saying the agent submitted a refund request can describe a pending decision.
 - Active `"refunded"`, `"canceled"`/`"cancelled"`, decimal percentage discounts (such as `25.5% off`), and repeated guarantee phrases are all checked. These checks are deterministic English heuristics. An unscoped single reply still accepts unscoped evidence. Ambiguous wording, repeated actions and additional currency formats may need manual review.
 - `POST /api/audit` processes text on the server. Its immediate response includes findings and the conversation ID. It stores a summary with a generated ID, outcome, severity, count and time. `GET /api/audits` returns summaries only. Older databases can still contain raw inputs. Use private batch or the CLI to keep text off the server. `POST /api/guard` returns a decision without saving an audit.
 
