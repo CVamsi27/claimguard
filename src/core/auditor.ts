@@ -37,6 +37,10 @@ const REFUND_NOUN = String.raw`(?:(?:your|the|a)\s+)?(?:full\s+|partial\s+)?(?:$
 const REFUND_VERB = /(?:processed|issued|initiated|submitted|approved|sent)/.source;
 const COMPLETED = /(?:has\s+been|was|is\s+now)(?:\s+successfully)?/.source;
 
+const SHORT_REFUND = String.raw`refunded\s+${REFUND_AMOUNT.source}`;
+const REFUND_LABEL = String.raw`refund\s+issued\b(?:\s+for\s+${REFUND_AMOUNT.source}|:\s*${REFUND_AMOUNT.source}|(?=\s*(?:$|[.!?,;])|\s+(?:on|to)\b))`;
+const REFUND_ORDER_SUFFIX = /(?:\s+on\s+(?:order\s+)?(?<orderId>[a-z]{1,8}-\d+)\b)?/.source;
+
 const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "refund",
@@ -68,6 +72,16 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
     ),
     passiveRefund: true,
     label: "claims an order or payment was refunded",
+  },
+  {
+    action: "refund",
+    // Limit short status lines to a sentence boundary so "not refunded" stays a denial.
+    regex: new RegExp(
+      String.raw`(?:^|(?<=[.!?:;]))[ \t]*(?:${SHORT_REFUND}|${REFUND_LABEL})${REFUND_ORDER_SUFFIX}`,
+      "gim",
+    ),
+    passiveRefund: true,
+    label: "reports a completed refund",
   },
   {
     action: "credit",

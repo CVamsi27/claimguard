@@ -389,3 +389,41 @@ test("submitting a request for review is distinct from confirming a payout", () 
     assert.equal(guardAssistantReply(text, { toolCalls: [pending] }).allowed, false, text);
   }
 });
+
+test("a short confirmation must agree with the original receipt on a retry", () => {
+  const receipt = { ...call, toolName: "issueRefund", orderId: "A-100", amountCents: 1000 };
+  const check = (text: string) => guardAssistantReply(text, {
+    orderId: "A-100", toolCalls: [receipt],
+  });
+  assert.equal(check("Thanks for writing in. Refunded $10 on A-100 (rf_A-100_1).").allowed, true);
+  for (const text of [
+    "Thanks for writing in. Refunded $15 on A-100 (rf_A-100_1).",
+    "Refunded $10 on A-200.",
+    "Done: Refunded $15.",
+    "Refunded 15.00.",
+    "Refund issued for $15.",
+    "Refund issued: $15.",
+  ]) {
+    assert.deepEqual(check(text).findings.map(f => f.kind), ["phantom_action"], text);
+  }
+  assert.equal(check("Refund issued for $10.").allowed, true);
+});
+
+test("an amount-free refund label requires success, while questions and non-actions stay clean", () => {
+  for (const text of ["Refund issued.", "Refund issued on the return.", "Refunded $10."]) {
+    assert.deepEqual(guardAssistantReply(text).findings.map(f => f.kind), ["phantom_action"], text);
+    const receipt = { ...call, amountCents: 1000 };
+    assert.equal(guardAssistantReply(text, { toolCalls: [receipt] }).allowed, true);
+    assert.equal(guardAssistantReply(text, { toolCalls: [{...receipt, status: "failed"}] }).allowed, false);
+    assert.deepEqual(guardAssistantReply(text, {
+      toolCalls: [receipt], orderAgeDays: 45,
+    }).findings.map(f => f.kind), ["refund_window_exceeded"]);
+  }
+  for (const text of [
+    "No refund issued.", "Not refunded $10.", "Refund issued?", "Refunded $15 on A-100?",
+    "If refunded $15, tell us.", "Refund issued only after approval.", "Refunded 10 items.",
+    "Refunded 50.00% of the items.", "Your refund request was submitted.", "I have not refunded $10.",
+  ]) {
+    assert.equal(guardAssistantReply(text, { orderAgeDays: 45 }).allowed, true, text);
+  }
+});
