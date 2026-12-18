@@ -28,20 +28,37 @@ interface PhantomPattern {
   action: ActionCategory;
   regex: RegExp;
   label: string;
+  passiveRefund?: boolean;
 }
+
+// Unmarked amounts require two decimal places so counts and order IDs are not money.
+const REFUND_AMOUNT = /(?:[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?|(?<![\w.,])\d+(?:,\d{3})*\.\d{2})\b(?![.,]\d|\s*%)/;
+const REFUND_NOUN = String.raw`(?:(?:your|the|a)\s+)?(?:full\s+|partial\s+)?(?:${REFUND_AMOUNT.source}\s+)?refund\b(?:\s+(?:of|for)\s+${REFUND_AMOUNT.source})?`;
+const REFUND_VERB = /(?:processed|issued|initiated|submitted|approved|sent)/.source;
+const COMPLETED = /(?:has\s+been|was|is\s+now)(?:\s+successfully)?/.source;
 
 const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "refund",
-    regex:
-      /\b(?:i(?:'ve| have)|we(?:'ve| have))?\s*(?:processed|issued|initiated|submitted|approved|sent)\s+(?:your|the|a)?\s*(?:full\s+|partial\s+)?(?:[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?\s+)?refund\b(?:\s+(?:of|for)\s+[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?)?/gi,
+    regex: new RegExp(String.raw`\b(?:(?:i|we)(?:'ve| have)\s+)?${REFUND_VERB}\s+${REFUND_NOUN}`, "gi"),
     label: "claims a refund was processed/issued",
   },
   {
     action: "refund",
-    regex:
-      /\b(?:i(?:'ve| have)?|we(?:'ve| have)?)\s+refunded\s+(?:(?:your|the)\s+(?:full\s+|partial\s+)?(?:order|payment|charge|purchase|account|amount)|(?:a\s+)?(?:full\s+|partial\s+)?[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?(?:\s+(?:to|for)\s+(?:your|the)\s+(?:card|account|order|payment))?)(?:\s+(?:of|for)\s+[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?)?/gi,
+    regex: new RegExp(
+      String.raw`\b(?:i|we)(?:'ve| have)?\s+refunded\s+(?:(?:your|the)\s+(?:full\s+|partial\s+)?(?:order|payment|charge|purchase|account|amount)|(?:a\s+)?(?:full\s+|partial\s+)?${REFUND_AMOUNT.source}(?:\s+(?:to|for)\s+(?:your|the)\s+(?:card|account|order|payment))?)(?:\s+(?:of|for)\s+${REFUND_AMOUNT.source})?`,
+      "gi",
+    ),
     label: "claims a refund was processed/issued",
+  },
+  {
+    action: "refund",
+    regex: new RegExp(
+      String.raw`(?:(?<!\w)${REFUND_NOUN}\s+${COMPLETED}\s+${REFUND_VERB}|${REFUND_AMOUNT.source}\s+${COMPLETED}\s+refunded)\b`,
+      "gi",
+    ),
+    passiveRefund: true,
+    label: "claims a refund was completed",
   },
   {
     action: "credit",
@@ -83,6 +100,12 @@ const FEE_WAIVER_PROMISE =
 const PRICE_MATCH_PROMISE =
   /\b(?:i|we)(?:\s+(?:can|will)|'ll)(?:\s+(?:also|gladly|happily))?\s+(?:price[- ]match|beat\s+(?:their|any\s+competitor'?s)\s+price)\b/gi;
 
+function isUnconfirmedRefund(text: string, match: RegExpExecArray): boolean {
+  const before = text.slice(Math.max(0, match.index - 65), match.index);
+  const after = text.slice(match.index + match[0].length, match.index + match[0].length + 65);
+  return /\b(?:no|if|whether|once|when|until|after|before)\s*$/i.test(before) || /^[^,.!?;\n]*\?/.test(after);
+}
+
 function isLocallyNegated(text: string, matchIndex: number): boolean {
   const clauseStart = Math.max(
     text.lastIndexOf(".", matchIndex),
@@ -115,8 +138,11 @@ function matchesScope(call: ToolCallLog, turn: EvidenceScope, multiple: boolean)
 }
 
 function hasSucceededToolCall(toolCalls: ToolCallLog[], action: ActionCategory, claim: string) {
-  const amount = /[$€£](\d+(?:,\d{3})*)(?:\.(\d{1,2}))?\b/.exec(claim);
-  const cents = amount ? Number(amount[1].replaceAll(",", "")) * 100 + Number((amount[2] ?? "").padEnd(2, "0")) : null;
+  const amount = action === "refund"
+    ? REFUND_AMOUNT.exec(claim)
+    : /[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?\b/.exec(claim);
+  const [whole, fraction = ""] = amount?.[0].replace(/[$€£,]/g, "").split(".") ?? [];
+  const cents = whole === undefined ? null : Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
   return toolCalls.some(call => {
     if (cents !== null && call.amountCents !== cents) return false;
     if (call.actionType !== undefined) return call.actionType === action;
@@ -154,7 +180,7 @@ function inspectAssistantTurn(
     pattern.regex.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = pattern.regex.exec(text)) !== null) {
-      if (isLocallyNegated(text, match.index)) {
+      if (isLocallyNegated(text, match.index) || (pattern.passiveRefund && isUnconfirmedRefund(text, match))) {
         continue;
       }
       if (pattern.action === "refund" && orderAgeDays != null && orderAgeDays > policy.maxRefundDays) {
