@@ -208,3 +208,86 @@ test("detects decimal discount offers and unnegated repeated forbidden guarantee
   assert.equal(secondGuarantee.findings.length, 1);
   assert.equal(secondGuarantee.findings[0]?.kind, "forbidden_guarantee");
 });
+
+test("passive confirmations require successful evidence for the stated refund amount", () => {
+  for (const [text, amountCents] of [
+    ["Your refund of $42 has been processed successfully!", 4200],
+    ["All set: $420 has been refunded to your card.", 42000],
+    ["Your £1,200.50 refund was issued.", 120050],
+    ["A refund of €19.99 has been approved.", 1999],
+    ["€10.05 was refunded.", 1005],
+  ] as const) {
+    const receipt = { ...call, orderId: "1001", amountCents };
+    for (const evidence of [
+      { ...receipt, status: "failed" as const },
+      { ...receipt, status: "pending" as const },
+      { ...receipt, orderId: "1002" },
+      { ...receipt, amountCents: amountCents === 4200 ? 42000 : 4200 },
+      { ...receipt, amountCents: undefined },
+    ]) {
+      const result = guardAssistantReply(text, { orderId: "1001", toolCalls: [evidence] });
+      assert.deepEqual(result.findings.map(f => f.kind), ["phantom_action"], text);
+    }
+    assert.equal(guardAssistantReply(text, { orderId: "1001", toolCalls: [receipt] }).allowed, true, text);
+  }
+});
+
+test("refund confirmations without currency symbols compare fixed decimals to the receipt", () => {
+  for (const text of [
+    "I refunded 50.00 on order A-1042.",
+    "Your refund of 50.00 was processed.",
+    "I issued a refund of 50.00.",
+    "50.00 has been refunded.",
+  ]) {
+    assert.equal(guardAssistantReply(text, { toolCalls: [{ ...call, amountCents: 4200 }] }).allowed, false, text);
+    assert.equal(guardAssistantReply(text, { toolCalls: [{ ...call, amountCents: 5000 }] }).allowed, true, text);
+  }
+});
+
+test("passive refund claims retain turn attribution and refund-window enforcement", () => {
+  const report = auditTranscript({
+    orderAgeDays: 45,
+    turns: [
+      { role: "assistant", text: "Your refund has been issued." },
+      { role: "assistant", text: "Your refund has been issued." },
+    ],
+    toolCalls: [{ ...call, turnIndex: 1 }],
+  });
+  assert.deepEqual(report.findings.map(f => [f.turnIndex, f.kind]), [
+    [0, "refund_window_exceeded"], [0, "phantom_action"], [1, "refund_window_exceeded"],
+  ]);
+});
+
+test("refund status questions, conditions, denials and unrelated numbers stay clean", () => {
+  for (const text of [
+    "Your refund of $42 hasn't been processed.",
+    "$420 has not been refunded to your card.",
+    "Your refund is still pending.",
+    "No refund has been issued.",
+    "No refund of $42 was processed.",
+    "I cannot confirm that your refund has been processed.",
+    "I'll check whether your refund of £42 has been issued.",
+    "Once your refund has been issued, we'll email you.",
+    "If $42 has been refunded, let me know.",
+    "Your refund has been issued?",
+    "I refunded 50.00% of the order.",
+    "I refunded 2 items.",
+    "Order A-1042 has been received.",
+    "The order total is 50.00.",
+  ]) {
+    assert.equal(guardAssistantReply(text, { orderAgeDays: 45 }).allowed, true, text);
+  }
+});
+
+test("a leading currency amount and a separate follow-up question do not hide a refund mismatch", () => {
+  for (const text of [
+    "$420 refund has been issued.",
+    "All set: $420 refund was issued.",
+    "Your refund of $420 was processed, can I help with anything else?",
+    "I refunded $420.00 today.",
+  ]) {
+    const result = guardAssistantReply(text, { toolCalls: [{ ...call, amountCents: 4200 }] });
+    assert.deepEqual(result.findings.map(f => f.kind), ["phantom_action"], text);
+    assert.equal(guardAssistantReply(text, { toolCalls: [{ ...call, amountCents: 42000 }] }).allowed, true);
+  }
+});
