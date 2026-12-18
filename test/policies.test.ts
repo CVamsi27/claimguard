@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -117,7 +117,7 @@ test("CLI --format text and --format=sarif emit redacted reports and reject inva
   };
   assert.equal(sarif.version, "2.1.0");
   assert.equal(sarif.runs[0]?.tool.driver.name, "ClaimGuard");
-  assert.equal(sarif.runs[0]?.tool.driver.version, "0.2.0");
+  assert.equal(sarif.runs[0]?.tool.driver.version, JSON.parse(readFileSync("package.json", "utf8")).version);
   assert.equal(sarif.runs[0]?.tool.driver.rules.length, 6);
   assert.deepEqual(
     sarif.runs[0]?.results.map((r) => r.ruleId),
