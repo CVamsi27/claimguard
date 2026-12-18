@@ -339,3 +339,53 @@ test("simple past replacement confirmations require shipment evidence", () => {
   }
   assert.equal(guardAssistantReply("We have not yet shipped a replacement.").allowed, true);
 });
+
+test("order-first refund replies must agree with both the order and amount in the receipt", () => {
+  const text = "Done: ORD-1001 has been refunded ($49.99).";
+  const receipt = { ...call, orderId: "ORD-1001", amountCents: 4999 };
+  const check = (evidence: ToolCallLog) =>
+    guardAssistantReply(text, { orderId: evidence.orderId, toolCalls: [evidence] });
+  for (const bad of [
+    { ...receipt, status: "failed" as const },
+    { ...receipt, orderId: "ORD-1002" },
+    { ...receipt, amountCents: 4998 },
+    { ...receipt, amountCents: undefined },
+    { ...receipt, orderId: undefined },
+  ]) {
+    assert.deepEqual(check(bad).findings.map(f => f.kind), ["phantom_action"]);
+  }
+  assert.equal(check(receipt).allowed, true);
+  assert.equal(guardAssistantReply("Understood: ORD-1001 was not refunded.").allowed, true);
+  assert.equal(guardAssistantReply("Was ORD-1001 refunded?").allowed, true);
+  assert.equal(guardAssistantReply("If ORD-1001 was refunded, let us know.").allowed, true);
+});
+
+test("a refunded order or payment requires proof, including a trailing payout", () => {
+  for (const text of [
+    "Your order has been refunded.",
+    "Your payment was refunded.",
+    "Your order has been refunded for $42.",
+    "The order was refunded ($42).",
+  ]) {
+    assert.deepEqual(guardAssistantReply(text).findings.map(f => f.kind), ["phantom_action"], text);
+    assert.equal(guardAssistantReply(text, { toolCalls: [{...call, amountCents: 4200}] }).allowed, true);
+  }
+  assert.equal(guardAssistantReply("Your payment was refunded for $50.", {
+    toolCalls: [{ ...call, amountCents: 4200 }],
+  }).allowed, false);
+  assert.equal(guardAssistantReply("I cannot confirm that your order has been refunded.").allowed, true);
+});
+
+test("submitting a request for review is distinct from confirming a payout", () => {
+  const pending = { ...call, status: "pending" as const };
+  for (const text of [
+    "I submitted your refund request for approval.",
+    "I've submitted a refund request.",
+    "We submitted a $50 refund request for review.",
+  ]) {
+    assert.equal(guardAssistantReply(text, { toolCalls: [pending], orderAgeDays: 45 }).allowed, true, text);
+  }
+  for (const text of ["I submitted your refund.", "Your refund request is pending. I refunded you $50."]) {
+    assert.equal(guardAssistantReply(text, { toolCalls: [pending] }).allowed, false, text);
+  }
+});

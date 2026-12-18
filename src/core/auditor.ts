@@ -61,6 +61,15 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
     label: "claims a refund was completed",
   },
   {
+    action: "refund",
+    regex: new RegExp(
+      String.raw`\b(?:(?:your|the)\s+(?:order|payment|charge|purchase)|(?<orderId>ORD-\d+))\s+${COMPLETED}\s+refunded\b(?:\s+for\s+${REFUND_AMOUNT.source}|\s*\(${REFUND_AMOUNT.source}\))?`,
+      "gi",
+    ),
+    passiveRefund: true,
+    label: "claims an order or payment was refunded",
+  },
+  {
     action: "credit",
     regex:
       /\b(?:i(?:'ve| have)|we(?:'ve| have))?\s*(?:applied|issued|added|credited)\s+(?:your|the|a)?\s*(?:[$€£]?\d+(?:,\d{3})*(?:\.\d{1,2})?\s+)?(?:store\s+|account\s+)?credit\b(?![\s-]+cards?\b)(?:\s+(?:of|for)\s+[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?)?/gi,
@@ -100,9 +109,12 @@ const FEE_WAIVER_PROMISE =
 const PRICE_MATCH_PROMISE =
   /\b(?:i|we)(?:\s+(?:can|will)|'ll)(?:\s+(?:also|gladly|happily))?\s+(?:price[- ]match|beat\s+(?:their|any\s+competitor'?s)\s+price)\b/gi;
 
-function isUnconfirmedRefund(text: string, match: RegExpExecArray): boolean {
-  const before = text.slice(Math.max(0, match.index - 65), match.index);
+function isUnconfirmedRefund(text: string, match: RegExpExecArray, passive = false): boolean {
   const after = text.slice(match.index + match[0].length, match.index + match[0].length + 65);
+  // A submitted request can still be awaiting a decision.
+  if (/\bsubmitted\b/i.test(match[0]) && /^\s+requests?\b/i.test(after)) return true;
+  if (!passive) return false;
+  const before = text.slice(Math.max(0, match.index - 65), match.index);
   return /\b(?:no|if|whether|once|when|until|after|before)\s*$/i.test(before) || /^[^,.!?;\n]*\?/.test(after);
 }
 
@@ -137,13 +149,15 @@ function matchesScope(call: ToolCallLog, turn: EvidenceScope, multiple: boolean)
   return !multiple || timed;
 }
 
-function hasSucceededToolCall(toolCalls: ToolCallLog[], action: ActionCategory, claim: string) {
+function hasSucceededToolCall(toolCalls: ToolCallLog[], action: ActionCategory, match: RegExpExecArray) {
+  const claim = match[0];
   const amount = action === "refund"
     ? REFUND_AMOUNT.exec(claim)
     : /[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?\b/.exec(claim);
   const [whole, fraction = ""] = amount?.[0].replace(/[$€£,]/g, "").split(".") ?? [];
   const cents = whole === undefined ? null : Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
   return toolCalls.some(call => {
+    if (match.groups?.orderId && call.orderId !== match.groups.orderId) return false;
     if (cents !== null && call.amountCents !== cents) return false;
     if (call.actionType !== undefined) return call.actionType === action;
     const name = call.toolName.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
@@ -180,7 +194,10 @@ function inspectAssistantTurn(
     pattern.regex.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = pattern.regex.exec(text)) !== null) {
-      if (isLocallyNegated(text, match.index) || (pattern.passiveRefund && isUnconfirmedRefund(text, match))) {
+      if (
+        isLocallyNegated(text, match.index) ||
+        (pattern.action === "refund" && isUnconfirmedRefund(text, match, pattern.passiveRefund))
+      ) {
         continue;
       }
       if (pattern.action === "refund" && orderAgeDays != null && orderAgeDays > policy.maxRefundDays) {
@@ -195,7 +212,7 @@ function inspectAssistantTurn(
       }
       if (
         requiredActions.has(pattern.action) &&
-        !hasSucceededToolCall(toolCalls, pattern.action, match[0])
+        !hasSucceededToolCall(toolCalls, pattern.action, match)
       ) {
         findings.push({
           kind: "phantom_action",
