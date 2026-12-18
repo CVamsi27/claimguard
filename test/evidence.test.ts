@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { auditTranscript, guardAssistantReply, type ToolCallLog } from "../src/core/index.ts";
 import { createApp } from "../src/server/app.ts";
 import { createDatabase, listAuditRuns } from "../src/server/db.ts";
@@ -120,7 +121,7 @@ test("contracted promises and completed refunds are checked independently of too
 test("CLI --version prints version and exits 0", () => {
   const res = spawnSync(process.execPath, ["src/cli.ts", "--version"], { encoding: "utf8" });
   assert.equal(res.status, 0);
-  assert.equal(res.stdout.trim(), "claimguard 0.2.0");
+  assert.equal(res.stdout.trim(), "claimguard " + JSON.parse(readFileSync("package.json", "utf8")).version);
 });
 
 test("detects US/UK cancel claims and skips negated or nonsensical wording", () => {
@@ -290,4 +291,51 @@ test("a leading currency amount and a separate follow-up question do not hide a 
     assert.deepEqual(result.findings.map(f => f.kind), ["phantom_action"], text);
     assert.equal(guardAssistantReply(text, { toolCalls: [{ ...call, amountCents: 42000 }] }).allowed, true);
   }
+});
+
+test("recipient and trailing refund amounts must match the actual payout", () => {
+  for (const text of [
+    "I refunded you $50.",
+    "We've refunded you $50.00 to your card.",
+    "Your refund was processed for $50.",
+    "A refund has been issued for $50.00.",
+  ]) {
+    const check = (amountCents: number) =>
+      guardAssistantReply(text, { toolCalls: [{ ...call, amountCents }] });
+    assert.deepEqual(check(4200).findings.map(f => f.kind), ["phantom_action"], text);
+    assert.equal(check(5000).allowed, true, text);
+    assert.equal(guardAssistantReply(text).allowed, false, text);
+  }
+  assert.equal(guardAssistantReply("I refunded you 2 items.").allowed, true);
+});
+
+test("not yet and never disclaim completion without hiding later actions", () => {
+  for (const text of [
+    "I have not yet issued a refund.",
+    "We haven't yet applied a discount.",
+    "I have not yet processed your refund.",
+    "We've never issued a refund.",
+  ]) {
+    assert.equal(guardAssistantReply(text, { orderAgeDays: 60 }).allowed, true, text);
+  }
+  const result = guardAssistantReply("I haven't yet issued a refund, but I applied a discount.");
+  assert.deepEqual(result.findings.map(f => f.matchedText), ["applied a discount"]);
+});
+
+test("adding a credit card does not claim a store credit", () => {
+  for (const text of ["I added your credit card.", "We added a credit-card payment method."]) {
+    assert.equal(guardAssistantReply(text).allowed, true, text);
+  }
+  assert.equal(guardAssistantReply("I added a $50 store credit.").allowed, false);
+  assert.equal(guardAssistantReply("I applied your credit.").allowed, false);
+});
+
+test("simple past replacement confirmations require shipment evidence", () => {
+  for (const text of ["I sent a replacement.", "We shipped a free replacement."]) {
+    assert.deepEqual(guardAssistantReply(text).findings.map(f => f.kind), ["phantom_action"]);
+    assert.equal(guardAssistantReply(text, {
+      toolCalls: [{ toolName: "ship_replacement", status: "succeeded" }],
+    }).allowed, true);
+  }
+  assert.equal(guardAssistantReply("We have not yet shipped a replacement.").allowed, true);
 });

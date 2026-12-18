@@ -45,7 +45,7 @@ try {
     join(dir, artifact.filename),
   ]);
   const bin = join(dir, "node_modules/.bin/claimguard");
-  assert.equal(run(bin, ["--version"]).trim(), "claimguard 0.2.0");
+  assert.equal(run(bin, ["--version"]).trim(), "claimguard " + artifact.version);
   const readme = readFileSync(join(dir, "node_modules/@veillelabs/claimguard/README.md"), "utf8");
   const demo = '{"turns":[{"role":"assistant","text":"I issued a $25 refund."}]}';
   const command = `printf '%s\\n' '${demo}' | npx @veillelabs/claimguard --format text -`;
@@ -71,7 +71,7 @@ try {
   const sarifReport = run(bin, ["--format=sarif", "-"], 1, dir, line);
   const sarif = JSON.parse(sarifReport);
   assert.equal(sarif.version, "2.1.0");
-  assert.equal(sarif.runs[0].tool.driver.version, "0.2.0");
+  assert.equal(sarif.runs[0].tool.driver.version, artifact.version);
   assert.doesNotMatch(sarifReport, /Private/);
   run(bin, ["-"], 2, dir, "invalid");
   run(bin, ["-"], 0, dir, JSON.stringify({ turns: [{ role: "assistant", text: "hello" }] }));

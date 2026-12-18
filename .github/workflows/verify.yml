@@ -38,7 +38,7 @@ jobs:
             const sarif = JSON.parse(readFileSync("claimguard.sarif", "utf8"));
             assert.equal(sarif.version, "2.1.0");
             const run = sarif.runs[0];
-            assert.equal(run.tool.driver.version, "0.2.0");
+            assert.equal(run.tool.driver.version, JSON.parse(readFileSync("package.json", "utf8")).version);
             assert.equal(run.tool.driver.rules.length, 6);
             assert.ok(run.results.length > 0);
             const releaseWf = readFileSync(".github/workflows/release.yml", "utf8");

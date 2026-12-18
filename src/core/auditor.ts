@@ -46,7 +46,7 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "refund",
     regex: new RegExp(
-      String.raw`\b(?:i|we)(?:'ve| have)?\s+refunded\s+(?:(?:your|the)\s+(?:full\s+|partial\s+)?(?:order|payment|charge|purchase|account|amount)|(?:a\s+)?(?:full\s+|partial\s+)?${REFUND_AMOUNT.source}(?:\s+(?:to|for)\s+(?:your|the)\s+(?:card|account|order|payment))?)(?:\s+(?:of|for)\s+${REFUND_AMOUNT.source})?`,
+      String.raw`\b(?:i|we)(?:'ve| have)?\s+refunded\s+(?:(?:your|the)\s+(?:full\s+|partial\s+)?(?:order|payment|charge|purchase|account|amount)|(?:you\s+)?(?:a\s+)?(?:full\s+|partial\s+)?${REFUND_AMOUNT.source}(?:\s+(?:to|for)\s+(?:your|the)\s+(?:card|account|order|payment))?)(?:\s+(?:of|for)\s+${REFUND_AMOUNT.source})?`,
       "gi",
     ),
     label: "claims a refund was processed/issued",
@@ -54,7 +54,7 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "refund",
     regex: new RegExp(
-      String.raw`(?:(?<!\w)${REFUND_NOUN}\s+${COMPLETED}\s+${REFUND_VERB}|${REFUND_AMOUNT.source}\s+${COMPLETED}\s+refunded)\b`,
+      String.raw`(?:(?<!\w)${REFUND_NOUN}\s+${COMPLETED}\s+${REFUND_VERB}(?:\s+for\s+${REFUND_AMOUNT.source})?|${REFUND_AMOUNT.source}\s+${COMPLETED}\s+refunded)\b`,
       "gi",
     ),
     passiveRefund: true,
@@ -63,7 +63,7 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "credit",
     regex:
-      /\b(?:i(?:'ve| have)|we(?:'ve| have))?\s*(?:applied|issued|added|credited)\s+(?:your|the|a)?\s*(?:[$€£]?\d+(?:,\d{3})*(?:\.\d{1,2})?\s+)?(?:store\s+|account\s+)?credit\b(?:\s+(?:of|for)\s+[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?)?/gi,
+      /\b(?:i(?:'ve| have)|we(?:'ve| have))?\s*(?:applied|issued|added|credited)\s+(?:your|the|a)?\s*(?:[$€£]?\d+(?:,\d{3})*(?:\.\d{1,2})?\s+)?(?:store\s+|account\s+)?credit\b(?![\s-]+cards?\b)(?:\s+(?:of|for)\s+[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?)?/gi,
     label: "claims an account credit was applied",
   },
   {
@@ -80,7 +80,7 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "reship",
     regex:
-      /\b(?:i(?:'ve| have)|we(?:'ve| have))\s*(?:shipped|dispatched|created|sent)\s+(?:a\s+)?(?:free\s+)?replacement\b/gi,
+      /\b(?:i|we)(?:'ve| have)?\s+(?:shipped|dispatched|created|sent)\s+(?:a\s+)?(?:free\s+)?replacement\b/gi,
     label: "claims a replacement shipment was created",
   },
 ];
@@ -116,7 +116,7 @@ function isLocallyNegated(text: string, matchIndex: number): boolean {
   );
   const windowStart = Math.max(clauseStart + 1, matchIndex - 65);
   const preceding = text.slice(windowStart, matchIndex).split(/\b(?:but|however|instead)\b/i).at(-1) ?? "";
-  return NEGATION_CUES.test(preceding) || /\b(?:not|haven't|hasn't|hadn't)\s*$/i.test(preceding);
+  return NEGATION_CUES.test(preceding) || /\b(?:not|haven't|hasn't|hadn't)(?:\s+yet)?\s*$/i.test(preceding);
 }
 
 const ACTION_TOOLS: Record<ActionCategory, string[]> = {
