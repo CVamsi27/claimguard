@@ -2,7 +2,7 @@ import { auditTranscript, DEFAULT_POLICY } from "./auditor.ts";
 import { isTranscript } from "./validate.ts";
 import type { ClaimFinding, ClaimFindingKind, ClaimSeverity, PolicyRules } from "../shared/types.ts";
 
-export const PACKAGE_VERSION = "0.2.2";
+export const PACKAGE_VERSION = "0.2.3";
 
 export interface BatchReport {
   checked: number;
