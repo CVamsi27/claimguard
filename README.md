@@ -39,6 +39,19 @@ const decision = guardAssistantReply(
 // flags both phantom_action (€25.50 != 2500 cents) and discount_cap_exceeded (25.5% > 15%)
 ```
 
+## Add a refund regression test
+
+Copy [refund.test.mjs](examples/refund.test.mjs) into a trusted Node 20+ project. Use synthetic replies first. There is no API key or model call.
+
+```sh
+npm install --save-dev --save-exact @veillelabs/claimguard@0.2.0
+node --test refund.test.mjs
+```
+
+The six cases check missing evidence, failed execution, a different order, a mismatched amount, a matching refund and a neutral status offer. All six should pass. To see a regression, change the successful fixture from 2500 to 2400 cents and rerun. Restore 2500 after the matching-refund test fails.
+
+To test your app, replace the example's `review` adapter with your own pre-send check. Map **executed backend results** to tool calls. A model asking for a refund is insufficient evidence. Add a synthetic version of a reply your bot actually got wrong, then run the file alongside your existing CI tests. Keep real messages and order numbers out of fixtures and logs.
+
 ## Drop-in stack integrations
 
 - **Vercel AI SDK**: [examples/integrations/vercel-ai-sdk.ts](examples/integrations/vercel-ai-sdk.ts)

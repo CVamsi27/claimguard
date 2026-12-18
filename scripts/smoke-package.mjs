@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -86,6 +86,13 @@ try {
     "consumer.mts",
   ]);
   run(process.execPath, ["consumer.mjs"]);
+  // Check the exact file a developer copies, from outside the source tree.
+  const example = "examples/refund.test.mjs";
+  assert.ok(existsSync(example), "Missing copyable refund regression test");
+  copyFileSync(example, join(dir, "refund.test.mjs"));
+  const tests = run(process.execPath, ["--test", "--test-reporter=tap", "refund.test.mjs"]);
+  assert.match(tests, /# pass 6\b/);
+  assert.match(tests, /# fail 0\b/);
   console.log(
     "Verified packed contents, isolated install, CLI exit codes, declarations and library",
     artifact.integrity,
