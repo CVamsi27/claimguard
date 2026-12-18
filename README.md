@@ -10,17 +10,20 @@ MIT-licensed deterministic policy & phantom-action guardrail for AI support and 
 
 **Try it in your browser (zero backend, zero telemetry):** [Live ClaimGuard Playground](https://cvamsi27.github.io/claimguard/)
 
-## See it in 5 seconds
+## Try it without a checkout
+
+Use Node 20 or newer and a POSIX shell. This synthetic transcript claims a refund without a successful tool call.
 
 ```sh
-$ npx @veillelabs/claimguard --format text examples/replies.jsonl
+printf '%s\n' '{"turns":[{"role":"assistant","text":"I issued a $25 refund."}]}' | npx @veillelabs/claimguard --format text -
 ```
 
 ```text
-ClaimGuard report: checked 2 transcript(s), flagged 1 (1 issue(s))
-[CRITICAL] line 2 turn 0: phantom_action
-# exits 1 with zero raw customer text in stdout
+ClaimGuard report: checked 1 transcript(s), flagged 1 (1 issue(s))
+[CRITICAL] line 1 turn 0: phantom_action
 ```
+
+**Exit 1 is expected** because the claim lacks evidence. Replace the message with `I can check your refund status.` to get exit 0. The text report omits the original message. Use `-` for stdin or pass the path to your own JSONL file. The `examples/` directory used below is part of the source checkout.
 
 ```ts
 import { guardAssistantReply } from "@veillelabs/claimguard";

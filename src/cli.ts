@@ -69,6 +69,9 @@ function parseArgs(argv: string[]) {
 async function main(args: string[]) {
   if (args.length === 1 && ["--help", "-h"].includes(args[0]!)) {
     console.log(usage);
+    console.log("Pipe one JSON transcript per line with - for stdin.");
+    console.log("POSIX example (expected exit 1 for an unsupported refund claim):");
+    console.log(String.raw`printf '%s\n' '{"turns":[{"role":"assistant","text":"I issued a $25 refund."}]}' | claimguard --format text -`);
     return 0;
   }
   if (args.length === 1 && ["--version", "-V", "-v"].includes(args[0]!)) {
@@ -108,6 +111,8 @@ async function main(args: string[]) {
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
-  console.error(error instanceof BatchInputError ? error.message : "Could not read transcripts.");
+  console.error(error instanceof BatchInputError
+    ? error.message
+    : "Could not read transcripts. Check the JSONL file path or use - for stdin.");
   process.exitCode = 2;
 }
