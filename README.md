@@ -10,17 +10,20 @@ MIT-licensed deterministic policy & phantom-action guardrail for AI support and 
 
 **Try it in your browser (zero backend, zero telemetry):** [Live ClaimGuard Playground](https://cvamsi27.github.io/claimguard/)
 
-## See it in 5 seconds
+## Try it without a checkout
+
+Use Node 20 or newer and a POSIX shell. This synthetic transcript claims a refund without a successful tool call.
 
 ```sh
-$ npx @veillelabs/claimguard --format text examples/replies.jsonl
+printf '%s\n' '{"turns":[{"role":"assistant","text":"I issued a $25 refund."}]}' | npx @veillelabs/claimguard --format text -
 ```
 
 ```text
-ClaimGuard report: checked 2 transcript(s), flagged 1 (1 issue(s))
-[CRITICAL] line 2 turn 0: phantom_action
-# exits 1 with zero raw customer text in stdout
+ClaimGuard report: checked 1 transcript(s), flagged 1 (1 issue(s))
+[CRITICAL] line 1 turn 0: phantom_action
 ```
+
+**Exit 1 is expected** because the claim lacks evidence. Replace the message with `I can check your refund status.` to get exit 0. The text report omits the original message. Use `-` for stdin or pass the path to your own JSONL file. The `examples/` directory used below is part of the source checkout.
 
 ```ts
 import { guardAssistantReply } from "@veillelabs/claimguard";
@@ -35,6 +38,19 @@ const decision = guardAssistantReply(
 // decision.allowed === false
 // flags both phantom_action (€25.50 != 2500 cents) and discount_cap_exceeded (25.5% > 15%)
 ```
+
+## Add a refund regression test
+
+Copy [refund.test.mjs](examples/refund.test.mjs) into a trusted Node 20+ project. Use synthetic replies first. There is no API key or model call.
+
+```sh
+npm install --save-dev --save-exact @veillelabs/claimguard@0.2.0
+node --test refund.test.mjs
+```
+
+The six cases check missing evidence, failed execution, a different order, a mismatched amount, a matching refund and a neutral status offer. All six should pass. To see a regression, change the successful fixture from 2500 to 2400 cents and rerun. Restore 2500 after the matching-refund test fails.
+
+To test your app, replace the example's `review` adapter with your own pre-send check. Map **executed backend results** to tool calls. A model asking for a refund is insufficient evidence. Add a synthetic version of a reply your bot actually got wrong, then run the file alongside your existing CI tests. Keep real messages and order numbers out of fixtures and logs.
 
 ## Drop-in stack integrations
 

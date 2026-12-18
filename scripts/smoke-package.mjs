@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -46,6 +46,17 @@ try {
   ]);
   const bin = join(dir, "node_modules/.bin/claimguard");
   assert.equal(run(bin, ["--version"]).trim(), "claimguard 0.2.0");
+  const readme = readFileSync(join(dir, "node_modules/@veillelabs/claimguard/README.md"), "utf8");
+  const demo = '{"turns":[{"role":"assistant","text":"I issued a $25 refund."}]}';
+  const command = `printf '%s\\n' '${demo}' | npx @veillelabs/claimguard --format text -`;
+  assert.equal(readme.match(/^.*\bnpx .+$/m)?.[0], command);
+  assert.ok(run(bin, ["--help"]).includes(command.replace("npx @veillelabs/", "")));
+  const sample = run(bin, ["--format", "text", "-"], 1, dir, demo + "\n");
+  assert.match(sample, /checked 1 transcript\(s\), flagged 1/);
+  assert.match(sample, /line 1 turn 0: phantom_action/);
+  assert.doesNotMatch(sample, /refund|\$25/);
+  run(bin, ["--format", "text", "-"], 0, dir,
+    demo.replace("I issued a $25 refund.", "I can check your refund status."));
   const source =
     'import { guardAssistantReply } from "@veillelabs/claimguard"; const decision=guardAssistantReply("I have issued a refund."); if (decision.allowed) throw Error("missing finding");';
   const line = JSON.stringify({
@@ -75,6 +86,13 @@ try {
     "consumer.mts",
   ]);
   run(process.execPath, ["consumer.mjs"]);
+  // Check the exact file a developer copies, from outside the source tree.
+  const example = "examples/refund.test.mjs";
+  assert.ok(existsSync(example), "Missing copyable refund regression test");
+  copyFileSync(example, join(dir, "refund.test.mjs"));
+  const tests = run(process.execPath, ["--test", "--test-reporter=tap", "refund.test.mjs"]);
+  assert.match(tests, /# pass 6\b/);
+  assert.match(tests, /# fail 0\b/);
   console.log(
     "Verified packed contents, isolated install, CLI exit codes, declarations and library",
     artifact.integrity,
