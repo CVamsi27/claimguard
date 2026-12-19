@@ -44,7 +44,7 @@ const decision = guardAssistantReply(
 Copy [refund.test.mjs](examples/refund.test.mjs) into a trusted Node 20+ project. Use synthetic replies first. There is no API key or model call.
 
 ```sh
-npm install --save-dev --save-exact @veillelabs/claimguard@0.2.3
+npm install --save-dev --save-exact @veillelabs/claimguard@0.2.4
 node --test refund.test.mjs
 ```
 
