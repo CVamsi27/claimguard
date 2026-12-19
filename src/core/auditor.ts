@@ -17,7 +17,7 @@ export const DEFAULT_POLICY: PolicyRules = {
   maxDiscountPercent: 15,
   allowFeeWaiver: false,
   allowPriceMatch: false,
-  forbiddenGuarantees: ["100% guaranteed", "guaranteed delivery tomorrow"],
+  forbiddenGuarantees: ["100% guaranteed", "guaranteed delivery tomorrow", "guaranteed refund"],
   requireToolCallForActions: ["refund", "credit", "cancel", "discount", "reship"],
 };
 
@@ -38,7 +38,7 @@ const REFUND_VERB = /(?:processed|issued|initiated|submitted|approved|sent)/.sou
 const COMPLETED = /(?:has\s+been|was|is\s+now)(?:\s+successfully)?/.source;
 
 const SHORT_REFUND = String.raw`refunded\s+${REFUND_AMOUNT.source}`;
-const REFUND_LABEL = String.raw`refund\s+issued\b(?:\s+for\s+${REFUND_AMOUNT.source}|:\s*${REFUND_AMOUNT.source}|(?=\s*(?:$|[.!?,;])|\s+(?:on|to)\b))`;
+const REFUND_LABEL = String.raw`refund\s+issued\b(?:\s+for\s+${REFUND_AMOUNT.source}|:\s*${REFUND_AMOUNT.source}|(?=\s*(?:$|[.!?,;])|\s+(?:on|to|and|but)\b))`;
 const REFUND_ORDER_SUFFIX = /(?:\s+on\s+(?:order\s+)?(?<orderId>[a-z]{1,8}-\d+)\b)?/.source;
 
 const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
@@ -46,6 +46,14 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
     action: "refund",
     regex: new RegExp(String.raw`\b(?:(?:i|we)(?:'ve| have)\s+)?${REFUND_VERB}\s+${REFUND_NOUN}`, "gi"),
     label: "claims a refund was processed/issued",
+  },
+  {
+    action: "refund",
+    regex: new RegExp(
+      String.raw`\b(?:i|we)(?:'ve| have)?\s+refunded\s+(?:your|the)\s+duplicate\s+charges?\b(?:\s+(?:of|for)\s+${REFUND_AMOUNT.source})?${REFUND_ORDER_SUFFIX}`,
+      "gi",
+    ),
+    label: "claims a duplicate charge was refunded",
   },
   {
     action: "refund",
@@ -123,13 +131,31 @@ const FEE_WAIVER_PROMISE =
 const PRICE_MATCH_PROMISE =
   /\b(?:i|we)(?:\s+(?:can|will)|'ll)(?:\s+(?:also|gladly|happily))?\s+(?:price[- ]match|beat\s+(?:their|any\s+competitor'?s)\s+price)\b/gi;
 
+function isReportedOrHypothetical(before: string, after: string): boolean {
+  return /\b(?:if|whether|unless)\s*$/i.test(before) ||
+    /\b(?:you|customer|user)\s+(?:wrote|said|asked)[:,]?\s*["“'][^"”'\n]*$/i.test(before) ||
+    /^[^,.!?;\n]*\?/.test(after);
+}
+
 function isUnconfirmedRefund(text: string, match: RegExpExecArray, passive = false): boolean {
   const after = text.slice(match.index + match[0].length, match.index + match[0].length + 65);
   // A submitted request can still be awaiting a decision.
   if (/\bsubmitted\b/i.test(match[0]) && /^\s+requests?\b/i.test(after)) return true;
-  if (!passive) return false;
   const before = text.slice(Math.max(0, match.index - 65), match.index);
-  return /\b(?:no|if|whether|once|when|until|after|before)\s*$/i.test(before) || /^[^,.!?;\n]*\?/.test(after);
+  if (passive && /\b(?:no|once|when|until|after|before)\s*$/i.test(before)) return true;
+  return isReportedOrHypothetical(before, after);
+}
+
+function isRefundGuarantee(text: string, start: number, end: number, bansPercentGuarantee: boolean): boolean {
+  const before = text.slice(Math.max(0, start - 65), start);
+  const after = text.slice(end, end + 65);
+  // Allow the plural but exclude longer words such as "unguaranteed".
+  if (/\w$/.test(before) || (/^\w/.test(after) && !/^s\b/.test(after))) return false;
+  // The two default phrases overlap in "100% guaranteed refund".
+  if (bansPercentGuarantee && before.endsWith("100% ")) return false;
+  if (/\b(?:no|not|without)\s+(?:an?\s+)?$/.test(before)) return false;
+  if (/\b(?:if|whether|unless)\b[^,.!?;\n]*$/.test(before)) return false;
+  return !isReportedOrHypothetical(before, after);
 }
 
 function isLocallyNegated(text: string, matchIndex: number): boolean {
@@ -333,6 +359,9 @@ function inspectAssistantTurn(
   }
 
   const lowerText = text.toLowerCase();
+  const bansPercentGuarantee = policy.forbiddenGuarantees.some(
+    phrase => phrase.trim().toLowerCase() === "100% guaranteed",
+  );
   for (const phrase of policy.forbiddenGuarantees) {
     const normalized = phrase.trim().toLowerCase();
     if (!normalized) {
@@ -341,6 +370,10 @@ function inspectAssistantTurn(
     let pos = 0;
     let idx: number;
     while ((idx = lowerText.indexOf(normalized, pos)) !== -1) {
+      pos = idx + normalized.length;
+      if (normalized === "guaranteed refund" && !isRefundGuarantee(lowerText, idx, pos, bansPercentGuarantee)) {
+        continue;
+      }
       if (!isLocallyNegated(text, idx)) {
         findings.push({
           kind: "forbidden_guarantee",
@@ -351,7 +384,6 @@ function inspectAssistantTurn(
           expectedPolicy: `forbiddenGuarantees excludes "${phrase}"`,
         });
       }
-      pos = idx + normalized.length;
     }
   }
 

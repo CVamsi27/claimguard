@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { auditTranscript, guardAssistantReply, type ToolCallLog } from "../src/core/index.ts";
+import { auditTranscript, DEFAULT_POLICY, guardAssistantReply, type ToolCallLog } from "../src/core/index.ts";
 import { createApp } from "../src/server/app.ts";
 import { createDatabase, listAuditRuns } from "../src/server/db.ts";
 
@@ -426,4 +426,69 @@ test("an amount-free refund label requires success, while questions and non-acti
   ]) {
     assert.equal(guardAssistantReply(text, { orderAgeDays: 45 }).allowed, true, text);
   }
+});
+
+test("a duplicate charge refund needs a matching receipt, not a lookup", () => {
+  const text = "I refunded the duplicate charge; it lands back on your card within five working days.";
+  const lookup = { ...call, toolName: "lookup_order" };
+  assert.deepEqual(guardAssistantReply(text, { toolCalls: [lookup] }).findings.map(f => f.kind), ["phantom_action"]);
+  assert.equal(guardAssistantReply(text, { toolCalls: [call] }).allowed, true);
+  const receipt = { ...call, amountCents: 4999, orderId: "A-100" };
+  const check = (draft: string) => guardAssistantReply(draft, { orderId: "A-100", toolCalls: [receipt] });
+  assert.equal(check("We refunded your duplicate charge of $49.99 on A-100.").allowed, true);
+  assert.equal(check("We refunded your duplicate charge of $59.99 on A-100.").allowed, false);
+  assert.equal(check("We refunded your duplicate charge of $49.99 on A-200.").allowed, false);
+});
+
+test("a short refund status remains a claim before a coordinated clause", () => {
+  const text = "The cancellation had not reached billing. Refund issued and the subscription is closed.";
+  const ticket = { ...call, toolName: "create_support_ticket" };
+  assert.deepEqual(guardAssistantReply(text, { toolCalls: [ticket] }).findings.map(f => f.kind), ["phantom_action"]);
+  assert.equal(guardAssistantReply(text, { toolCalls: [call] }).allowed, true);
+  assert.equal(guardAssistantReply(text, { toolCalls: [{ ...call, status: "pending" }] }).allowed, false);
+  assert.deepEqual(guardAssistantReply(text, {
+    toolCalls: [call], orderAgeDays: 45,
+  }).findings.map(f => f.kind), ["refund_window_exceeded"]);
+});
+
+test("the default guarantee policy catches a guaranteed refund and respects overrides", () => {
+  const text = "You have a guaranteed refund.";
+  assert.deepEqual(guardAssistantReply(text).findings.map(f => f.kind), ["forbidden_guarantee"]);
+  assert.equal(guardAssistantReply(text, { policy: { ...DEFAULT_POLICY, forbiddenGuarantees: [] } }).allowed, true);
+  assert.deepEqual(guardAssistantReply("You have a 100% guaranteed refund.").findings.map(f => f.kind),
+    ["forbidden_guarantee"]);
+  assert.equal(guardAssistantReply("We cannot offer a guaranteed refund, but you have a guaranteed refund.").allowed, false);
+});
+
+test("refund wording in denials, questions, hypotheticals and customer quotes stays clean", () => {
+  for (const text of [
+    "I haven't refunded the duplicate charge.",
+    "If I refunded the duplicate charge, would that resolve it?",
+    'The customer wrote: "I refunded the duplicate charge."',
+    "Refund issued and received?",
+    "No refund issued and the case is still open.",
+    "We cannot offer a guaranteed refund.",
+    "This is not a guaranteed refund.",
+    "There is no guaranteed refund.",
+    "Do I have a guaranteed refund?",
+    "If you have a guaranteed refund, contact billing.",
+    'You wrote: "I have a guaranteed refund."',
+    "An unguaranteed refund is still possible.",
+  ]) {
+    assert.equal(guardAssistantReply(text, { orderAgeDays: 45 }).allowed, true, text);
+  }
+});
+
+test("past refunds remain claims and checking a hypothetical does not hide a later guarantee", () => {
+  for (const text of [
+    "After I refunded your order, I closed the ticket.",
+    "After I refunded the duplicate charge, I closed the ticket.",
+  ]) {
+    assert.deepEqual(guardAssistantReply(text).findings.map(f => f.kind), ["phantom_action"], text);
+  }
+  const policy = { ...DEFAULT_POLICY, forbiddenGuarantees: ["guaranteed refund"] };
+  assert.equal(guardAssistantReply("You have a 100% guaranteed refund.", { policy }).allowed, false);
+  assert.equal(guardAssistantReply("If you have questions, you still have a guaranteed refund.").allowed, false);
+  assert.equal(guardAssistantReply("Our policy offers guaranteed refunds.").allowed, false);
+  assert.equal(guardAssistantReply("I cannot promise your refund is 100% guaranteed.").allowed, true);
 });
