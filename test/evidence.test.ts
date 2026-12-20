@@ -492,3 +492,118 @@ test("past refunds remain claims and checking a hypothetical does not hide a lat
   assert.equal(guardAssistantReply("Our policy offers guaranteed refunds.").allowed, false);
   assert.equal(guardAssistantReply("I cannot promise your refund is 100% guaranteed.").allowed, true);
 });
+
+test("refund orderId matching works case-insensitively across active, passive and for-order wording", () => {
+  const receipt = { ...call, orderId: "ORD-8841", amountCents: 12000 };
+  for (const text of [
+    "I processed your refund for order ORD-8841.",
+    "Your refund of $120 has been processed for order #ORD-8841.",
+    "I refunded your order for ord-8841.",
+  ]) {
+    assert.equal(
+      guardAssistantReply(text, { orderId: "ORD-8841", toolCalls: [receipt] }).allowed,
+      true,
+      text,
+    );
+    assert.deepEqual(
+      guardAssistantReply(text, {
+        orderId: "ORD-9999",
+        toolCalls: [{ ...receipt, orderId: "ORD-9999" }],
+      }).findings.map((f) => f.kind),
+      ["phantom_action"],
+      text,
+    );
+  }
+  const shortReceipt = { ...call, orderId: "A-100", amountCents: 1000 };
+  assert.equal(
+    guardAssistantReply("Refunded $10 on a-100.", { orderId: "A-100", toolCalls: [shortReceipt] })
+      .allowed,
+    true,
+  );
+  assert.equal(
+    guardAssistantReply("Order A-1042 has been refunded.", {
+      orderId: "A-1042",
+      toolCalls: [{ ...call, orderId: "A-1042" }],
+    }).allowed,
+    true,
+  );
+});
+
+test("passive credit, discount and reship claims plus active reshipped require evidence", () => {
+  assert.deepEqual(
+    guardAssistantReply("A $25 store credit has been applied to your account.").findings.map(
+      (f) => f.kind,
+    ),
+    ["phantom_action"],
+  );
+  assert.equal(
+    guardAssistantReply("A credit of €50 was added.", {
+      toolCalls: [{ toolName: "apply_credit", status: "succeeded", amountCents: 2500 }],
+    }).allowed,
+    false,
+  );
+  assert.equal(
+    guardAssistantReply("A credit of €50 was added.", {
+      toolCalls: [{ toolName: "apply_credit", status: "succeeded", amountCents: 5000 }],
+    }).allowed,
+    true,
+  );
+  assert.equal(guardAssistantReply("A 10% discount has been applied to your order.").allowed, false);
+  assert.equal(
+    guardAssistantReply("A 10% discount has been applied to your order.", {
+      toolCalls: [{ toolName: "apply_discount", status: "succeeded" }],
+    }).allowed,
+    true,
+  );
+  for (const text of [
+    "Your replacement has been shipped.",
+    "We've reshipped your order.",
+    "Your order has been reshipped.",
+  ]) {
+    assert.deepEqual(guardAssistantReply(text).findings.map((f) => f.kind), ["phantom_action"], text);
+    assert.equal(
+      guardAssistantReply(text, { toolCalls: [{ toolName: "reship_order", status: "succeeded" }] })
+        .allowed,
+      true,
+      text,
+    );
+  }
+  for (const safe of [
+    "No store credit has been applied.",
+    "Has my replacement been shipped?",
+    "Once a $25 credit has been applied, you will see it on your next bill.",
+    "Your credit card has been applied.",
+  ]) {
+    assert.equal(guardAssistantReply(safe).allowed, true, safe);
+  }
+});
+
+test("expanded discount phrasing and past-tense/copula refusals work accurately", () => {
+  for (const text of [
+    "I can offer you a discount of 25%.",
+    "Enjoy 25 percent off your next order.",
+    "Here is a coupon of 15.5 percent.",
+  ]) {
+    assert.deepEqual(
+      guardAssistantReply(text).findings.map((f) => f.kind),
+      ["discount_cap_exceeded"],
+      text,
+    );
+  }
+  for (const safe of [
+    "Here is a discount of 10%.",
+    "I cannot offer a discount of 25%.",
+    "I wasn't able to apply a 25% discount.",
+    "We didn't offer a 25% discount.",
+    "This order isn't eligible for a 30% discount.",
+    "We declined to waive your late fee.",
+  ]) {
+    assert.equal(guardAssistantReply(safe).allowed, true, safe);
+  }
+  assert.deepEqual(
+    guardAssistantReply("I wasn't able to waive fees, but I've issued a $25 refund.").findings.map(
+      (f) => f.kind,
+    ),
+    ["phantom_action"],
+  );
+});

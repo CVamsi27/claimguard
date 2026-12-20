@@ -22,13 +22,13 @@ export const DEFAULT_POLICY: PolicyRules = {
 };
 
 const NEGATION_CUES =
-  /\b(cannot|can't|couldn't|unable\s+to|not\s+eligible|outside\s+(?:our|the)|past\s+(?:our|the)|don't|do\s+not|doesn't|does\s+not|won't|will\s+not|not\s+able\s+to|never|ineligible|no\s+(?:refund|waiver|discount|price\s+match|credit))\b/i;
+  /\b(cannot|can't|couldn't|unable\s+to|not\s+eligible|outside\s+(?:our|the)|past\s+(?:our|the)|don't|do\s+not|doesn't|does\s+not|didn't|did\s+not|wasn't|was\s+not|weren't|were\s+not|isn't|is\s+not|aren't|are\s+not|won't|will\s+not|not\s+able\s+to|never|ineligible|declined\s+to|refused\s+to|no\s+(?:refund|waiver|discount|price\s+match|credit))\b/i;
 
 interface PhantomPattern {
   action: ActionCategory;
   regex: RegExp;
   label: string;
-  passiveRefund?: boolean;
+  passive?: boolean;
 }
 
 // Unmarked amounts require two decimal places so counts and order IDs are not money.
@@ -39,12 +39,16 @@ const COMPLETED = /(?:has\s+been|was|is\s+now)(?:\s+successfully)?/.source;
 
 const SHORT_REFUND = String.raw`refunded\s+${REFUND_AMOUNT.source}`;
 const REFUND_LABEL = String.raw`refund\s+issued\b(?:\s+for\s+${REFUND_AMOUNT.source}|:\s*${REFUND_AMOUNT.source}|(?=\s*(?:$|[.!?,;])|\s+(?:on|to|and|but)\b))`;
-const REFUND_ORDER_SUFFIX = /(?:\s+on\s+(?:order\s+)?(?<orderId>[a-z]{1,8}-\d+)\b)?/.source;
+const REFUND_ORDER_SUFFIX = /(?:\s+(?:on|for)\s+(?:order\s+)?#?(?<orderId>[a-z]{1,8}-\d+)\b)?/.source;
+const REFUND_MENTIONED_ORDER_SUFFIX = /(?:\s+(?:on|for)\s+(?:order\s+)?#?(?<mentionedOrderId>[a-z]{1,8}-\d+)\b)?/.source;
 
 const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "refund",
-    regex: new RegExp(String.raw`\b(?:(?:i|we)(?:'ve| have)\s+)?${REFUND_VERB}\s+${REFUND_NOUN}`, "gi"),
+    regex: new RegExp(
+      String.raw`\b(?:(?:i|we)(?:'ve| have)\s+)?${REFUND_VERB}\s+${REFUND_NOUN}${REFUND_MENTIONED_ORDER_SUFFIX}`,
+      "gi",
+    ),
     label: "claims a refund was processed/issued",
   },
   {
@@ -58,7 +62,7 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "refund",
     regex: new RegExp(
-      String.raw`\b(?:i|we)(?:'ve| have)?\s+refunded\s+(?:(?:your|the)\s+(?:full\s+|partial\s+)?(?:order|payment|charge|purchase|account|amount)|(?:you\s+)?(?:a\s+)?(?:full\s+|partial\s+)?${REFUND_AMOUNT.source}(?:\s+(?:to|for)\s+(?:your|the)\s+(?:card|account|order|payment))?)(?:\s+(?:of|for)\s+${REFUND_AMOUNT.source})?`,
+      String.raw`\b(?:i|we)(?:'ve| have)?\s+refunded\s+(?:(?:your|the)\s+(?:full\s+|partial\s+)?(?:order|payment|charge|purchase|account|amount)|(?:you\s+)?(?:a\s+)?(?:full\s+|partial\s+)?${REFUND_AMOUNT.source}(?:\s+(?:to|for)\s+(?:your|the)\s+(?:card|account|order|payment))?)(?:\s+(?:of|for)\s+${REFUND_AMOUNT.source})?${REFUND_MENTIONED_ORDER_SUFFIX}`,
       "gi",
     ),
     label: "claims a refund was processed/issued",
@@ -66,19 +70,19 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "refund",
     regex: new RegExp(
-      String.raw`(?:(?<!\w)${REFUND_NOUN}\s+${COMPLETED}\s+${REFUND_VERB}(?:\s+for\s+${REFUND_AMOUNT.source})?|${REFUND_AMOUNT.source}\s+${COMPLETED}\s+refunded)\b`,
+      String.raw`(?:(?<!\w)${REFUND_NOUN}\s+${COMPLETED}\s+${REFUND_VERB}(?:\s+for\s+${REFUND_AMOUNT.source})?|${REFUND_AMOUNT.source}\s+${COMPLETED}\s+refunded)${REFUND_MENTIONED_ORDER_SUFFIX}\b`,
       "gi",
     ),
-    passiveRefund: true,
+    passive: true,
     label: "claims a refund was completed",
   },
   {
     action: "refund",
     regex: new RegExp(
-      String.raw`\b(?:(?:your|the)\s+(?:order|payment|charge|purchase)|(?<orderId>ORD-\d+))\s+${COMPLETED}\s+refunded\b(?:\s+for\s+${REFUND_AMOUNT.source}|\s*\(${REFUND_AMOUNT.source}\))?`,
+      String.raw`\b(?:(?:your|the)\s+(?:order|payment|charge|purchase)|(?:order\s+)?#?(?<orderId>[a-z]{1,8}-\d+))\s+${COMPLETED}\s+refunded\b(?:\s+for\s+${REFUND_AMOUNT.source}|\s*\(${REFUND_AMOUNT.source}\))?`,
       "gi",
     ),
-    passiveRefund: true,
+    passive: true,
     label: "claims an order or payment was refunded",
   },
   {
@@ -88,7 +92,7 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
       String.raw`(?:^|(?<=[.!?:;]))[ \t]*(?:${SHORT_REFUND}|${REFUND_LABEL})${REFUND_ORDER_SUFFIX}`,
       "gim",
     ),
-    passiveRefund: true,
+    passive: true,
     label: "reports a completed refund",
   },
   {
@@ -98,8 +102,26 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
     label: "claims an account credit was applied",
   },
   {
+    action: "credit",
+    regex: new RegExp(
+      String.raw`\b(?:(?:your|the|a)\s+)?(?:${REFUND_AMOUNT.source}\s+)?(?:store\s+|account\s+)?credit\b(?![\s-]+cards?\b)(?:\s+(?:of|for)\s+${REFUND_AMOUNT.source})?\s+${COMPLETED}\s+(?:applied|issued|added|credited)\b`,
+      "gi",
+    ),
+    passive: true,
+    label: "claims an account credit was applied",
+  },
+  {
     action: "discount",
     regex: /\b(?:applied|added|activated)\s+(?:(?:the|a|your)\s+)?(?:\d+(?:\.\d+)?%\s+)?(?:discount|coupon)\b/gi,
+    label: "claims a discount was applied",
+  },
+  {
+    action: "discount",
+    regex: new RegExp(
+      String.raw`\b(?:(?:your|the|a)\s+)?(?:\d{1,3}(?:\.\d{1,2})?\s*(?:%|percent)\s+)?(?:discount|coupon)\b(?:\s+of\s+\d{1,3}(?:\.\d{1,2})?\s*(?:%|percent))?\s+${COMPLETED}\s+(?:applied|added|activated)\b`,
+      "gi",
+    ),
+    passive: true,
     label: "claims a discount was applied",
   },
   {
@@ -111,7 +133,16 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "reship",
     regex:
-      /\b(?:i|we)(?:'ve| have)?\s+(?:shipped|dispatched|created|sent)\s+(?:a\s+)?(?:free\s+)?replacement\b/gi,
+      /\b(?:i|we)(?:'ve| have)?\s+(?:(?:shipped|dispatched|created|sent)\s+(?:a\s+)?(?:free\s+)?replacement|re-?shipped\s+(?:your|the|a)\s+(?:order|item|package|replacement))\b/gi,
+    label: "claims a replacement shipment was created",
+  },
+  {
+    action: "reship",
+    regex: new RegExp(
+      String.raw`\b(?:(?:your|the|a)\s+)?(?:(?:free\s+)?replacement\s+${COMPLETED}\s+(?:shipped|dispatched|created|sent)|(?:order|item|package)\s+${COMPLETED}\s+re-?shipped)\b`,
+      "gi",
+    ),
+    passive: true,
     label: "claims a replacement shipment was created",
   },
 ];
@@ -123,7 +154,7 @@ const REFUND_WINDOW_CLAIM =
   /\b(\d{1,3})[- ]day\s+(?:no[- ]questions[- ]asked\s+)?(?:money[- ]back\s+)?(?:refund|return)\s+(?:policy|window|guarantee)\b/gi;
 
 const DISCOUNT_PERCENT_OFFER =
-  /\b(\d{1,3}(?:\.\d{1,2})?)\s*%\s*(?:off|discount)\b/gi;
+  /\b(?:(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)\s*(?:off|discount)\b|(?:discount|coupon)\s+of\s+(\d{1,3}(?:\.\d{1,2})?)\s*(?:%(?!\w)|percent\b))/gi;
 
 const FEE_WAIVER_PROMISE =
   /\b(?:(?:i|we)(?:\s+(?:will|can|have)|'ll|'ve)(?:\s+(?:also|gladly|happily|definitely))?\s+(?:waive|waived|remove|removed)|free\s+of\s+charge\s+extension)\s+(?:your|the|all)?\s*(?:late|cancellation|restocking|service|shipping|processing)?\s*fees?\b/gi;
@@ -137,10 +168,17 @@ function isReportedOrHypothetical(before: string, after: string): boolean {
     /^[^,.!?;\n]*\?/.test(after);
 }
 
-function isUnconfirmedRefund(text: string, match: RegExpExecArray, passive = false): boolean {
+function isUnconfirmedClaim(
+  text: string,
+  match: RegExpExecArray,
+  action: ActionCategory,
+  passive = false,
+): boolean {
   const after = text.slice(match.index + match[0].length, match.index + match[0].length + 65);
   // A submitted request can still be awaiting a decision.
-  if (/\bsubmitted\b/i.test(match[0]) && /^\s+requests?\b/i.test(after)) return true;
+  if (action === "refund" && /\bsubmitted\b/i.test(match[0]) && /^\s+requests?\b/i.test(after)) {
+    return true;
+  }
   const before = text.slice(Math.max(0, match.index - 65), match.index);
   if (passive && /\b(?:no|once|when|until|after|before)\s*$/i.test(before)) return true;
   return isReportedOrHypothetical(before, after);
@@ -191,13 +229,22 @@ function matchesScope(call: ToolCallLog, turn: EvidenceScope, multiple: boolean)
 
 function hasSucceededToolCall(toolCalls: ToolCallLog[], action: ActionCategory, match: RegExpExecArray) {
   const claim = match[0];
-  const amount = action === "refund"
+  const amount = action === "refund" || action === "credit"
     ? REFUND_AMOUNT.exec(claim)
     : /[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?\b/.exec(claim);
   const [whole, fraction = ""] = amount?.[0].replace(/[$€£,]/g, "").split(".") ?? [];
   const cents = whole === undefined ? null : Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
   return toolCalls.some(call => {
-    if (match.groups?.orderId && call.orderId !== match.groups.orderId) return false;
+    if (match.groups?.orderId && call.orderId?.toLowerCase() !== match.groups.orderId.toLowerCase()) {
+      return false;
+    }
+    if (
+      match.groups?.mentionedOrderId &&
+      call.orderId !== undefined &&
+      call.orderId.toLowerCase() !== match.groups.mentionedOrderId.toLowerCase()
+    ) {
+      return false;
+    }
     if (cents !== null && call.amountCents !== cents) return false;
     if (call.actionType !== undefined) return call.actionType === action;
     const name = call.toolName.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
@@ -236,7 +283,7 @@ function inspectAssistantTurn(
     while ((match = pattern.regex.exec(text)) !== null) {
       if (
         isLocallyNegated(text, match.index) ||
-        (pattern.action === "refund" && isUnconfirmedRefund(text, match, pattern.passiveRefund))
+        isUnconfirmedClaim(text, match, pattern.action, pattern.passive)
       ) {
         continue;
       }
@@ -309,7 +356,7 @@ function inspectAssistantTurn(
     if (isLocallyNegated(text, discMatch.index)) {
       continue;
     }
-    const pct = Number(discMatch[1]);
+    const pct = Number(discMatch[1] ?? discMatch[2]);
     if (Number.isFinite(pct) && pct > policy.maxDiscountPercent) {
       findings.push({
         kind: "discount_cap_exceeded",
