@@ -1,6 +1,6 @@
 # ClaimGuard release checklist
 
-## Verification (v0.3.0 · 2026-12-20)
+## Verification (v0.3.1 · 2026-12-20)
 
 Run from a clean checkout with Node 24 or 26 and npm. The verification command stops at the first failed gate. Rerun after changing code or the lockfile.
 

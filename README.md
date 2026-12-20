@@ -44,7 +44,7 @@ const decision = guardAssistantReply(
 Copy [refund.test.mjs](examples/refund.test.mjs) into a trusted Node 20+ project. Use synthetic replies first. There is no API key or model call.
 
 ```sh
-npm install --save-dev --save-exact @veillelabs/claimguard@0.3.0
+npm install --save-dev --save-exact @veillelabs/claimguard@0.3.1
 node --test refund.test.mjs
 ```
 
@@ -104,7 +104,7 @@ const decision = guardAssistantReply("I've issued a $25 refund.", {
 - Explicit currency amounts (`$`, `€` or `£`) in recognized refund or credit claims must match `amountCents`. Refunds also accept amounts with exactly two decimal places and no currency symbol, such as `I refunded 50.00`. Plain counts and order numbers are excluded.
 - Passive confirmations such as `Your refund of $42 has been processed` and `$420 has been refunded` require the same successful evidence as active claims. The guard also checks amounts in `I refunded you $50` and `Your refund was processed for $50`. It compares cents without currency conversion.
 - An order-first confirmation like `ORD-1001 has been refunded ($49.99)` requires the matching `ORD-<digits>` identifier in both the supplied evidence scope and the successful call, plus the matching amount. Keep using structured order IDs for other formats. A message saying the agent submitted a refund request can describe a pending decision.
-- Short replies such as `Refunded $15 on A-100` and `Refund issued.` also require evidence. Use the original paid amount when a retry returns an existing receipt. The short form checks order IDs like `A-100` after `on` or `on order` (one to eight letters followed by a hyphen and digits).
+- Short replies such as `Refunded $15 on A-100` and `Refund issued.` also require evidence. Use the original paid amount when a retry returns an existing receipt. The short form checks order IDs like `A-100` after `on`, `on order`, `for` or `for order` (one to eight letters followed by a hyphen and digits). For example, `Refund issued for order A-17.` requires a successful refund for A-17.
 - `I refunded the duplicate charge` and `Refund issued and the subscription is closed` require successful refund evidence. An order lookup or support ticket alone cannot confirm a payment. The duplicate-charge wording also checks an amount after `of` or `for` and an order ID after `on` or `on order`.
 - The default policy flags `You have a guaranteed refund` as a forbidden guarantee. Existing saved policies keep their configured list. Add `guaranteed refund` to `forbiddenGuarantees` to enable the same rule there.
 - Active `"refunded"` / `"reshipped"`, passive credit/discount/replacement completions, `"canceled"`/`"cancelled"`, case-insensitive `on/for order #ID` references, decimal and prose percentage discounts (`25.5% off`, `discount of 25%`, `25 percent off`), past-tense/copula refusals, and repeated guarantee phrases are all checked. These checks are deterministic English heuristics. An unscoped single reply still accepts unscoped evidence. Ambiguous wording, repeated actions and additional currency formats may need manual review.

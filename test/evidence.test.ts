@@ -607,3 +607,29 @@ test("expanded discount phrasing and past-tense/copula refusals work accurately"
     ["phantom_action"],
   );
 });
+
+test("short refund confirmations for an order require that order's receipt", () => {
+  const receipt = { ...call, orderId: "A-17", amountCents: 4200 };
+  for (const text of ["Refund issued for order A-17.", "Done: Refund issued for #a-17.", "Refund issued for A-17."]) {
+    for (const evidence of [
+      { ...call },
+      { ...receipt, orderId: "A-18" },
+      { ...receipt, status: "failed" as const },
+    ]) {
+      const result = guardAssistantReply(text, { orderId: evidence.orderId, toolCalls: [evidence] });
+      assert.deepEqual(result.findings.map(f => f.kind), ["phantom_action"], text);
+    }
+    assert.equal(guardAssistantReply(text, { orderId: "A-17", toolCalls: [receipt] }).allowed, true);
+  }
+  for (const text of ["Refund issued for order A-17?", "Refund issued for review only.", "No refund issued for A-17."]) {
+    assert.equal(guardAssistantReply(text).allowed, true, text);
+  }
+});
+
+test("a refund label with the order first still checks the amount", () => {
+  const receipt = { ...call, orderId: "A-17", amountCents: 4200 };
+  const check = (text: string) => guardAssistantReply(text, { orderId: "A-17", toolCalls: [receipt] });
+  assert.equal(check("Refund issued for order A-17 ($42).").allowed, true);
+  assert.equal(check("Refund issued for order A-17 ($43).").allowed, false);
+  assert.equal(check("Refund issued on A-17 for $43.").allowed, false);
+});
