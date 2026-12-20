@@ -44,7 +44,7 @@ const decision = guardAssistantReply(
 Copy [refund.test.mjs](examples/refund.test.mjs) into a trusted Node 20+ project. Use synthetic replies first. There is no API key or model call.
 
 ```sh
-npm install --save-dev --save-exact @veillelabs/claimguard@0.2.4
+npm install --save-dev --save-exact @veillelabs/claimguard@0.3.0
 node --test refund.test.mjs
 ```
 
@@ -107,7 +107,7 @@ const decision = guardAssistantReply("I've issued a $25 refund.", {
 - Short replies such as `Refunded $15 on A-100` and `Refund issued.` also require evidence. Use the original paid amount when a retry returns an existing receipt. The short form checks order IDs like `A-100` after `on` or `on order` (one to eight letters followed by a hyphen and digits).
 - `I refunded the duplicate charge` and `Refund issued and the subscription is closed` require successful refund evidence. An order lookup or support ticket alone cannot confirm a payment. The duplicate-charge wording also checks an amount after `of` or `for` and an order ID after `on` or `on order`.
 - The default policy flags `You have a guaranteed refund` as a forbidden guarantee. Existing saved policies keep their configured list. Add `guaranteed refund` to `forbiddenGuarantees` to enable the same rule there.
-- Active `"refunded"`, `"canceled"`/`"cancelled"`, decimal percentage discounts (such as `25.5% off`), and repeated guarantee phrases are all checked. These checks are deterministic English heuristics. An unscoped single reply still accepts unscoped evidence. Ambiguous wording, repeated actions and additional currency formats may need manual review.
+- Active `"refunded"` / `"reshipped"`, passive credit/discount/replacement completions, `"canceled"`/`"cancelled"`, case-insensitive `on/for order #ID` references, decimal and prose percentage discounts (`25.5% off`, `discount of 25%`, `25 percent off`), past-tense/copula refusals, and repeated guarantee phrases are all checked. These checks are deterministic English heuristics. An unscoped single reply still accepts unscoped evidence. Ambiguous wording, repeated actions and additional currency formats may need manual review.
 - `POST /api/audit` processes text on the server. Its immediate response includes findings and the conversation ID. It stores a summary with a generated ID, outcome, severity, count and time. `GET /api/audits` returns summaries only. Older databases can still contain raw inputs. Use private batch or the CLI to keep text off the server. `POST /api/guard` returns a decision without saving an audit.
 
 ## Private browser batches and reusable policies
