@@ -41,7 +41,7 @@ const SHORT_REFUND = String.raw`refunded\s+${REFUND_AMOUNT.source}`;
 const ORDER_PREFIX = /(?:order\s+)?#?/.source;
 const ORDER_ID = /[a-z]{1,8}-\d+\b/.source;
 const ORDER_AMOUNT = String.raw`(?:\s+for\s+${REFUND_AMOUNT.source}|\s*\(${REFUND_AMOUNT.source}\))?`;
-const REFUND_LABEL = String.raw`refund\s+issued\b(?:\s+for\s+${REFUND_AMOUNT.source}|:\s*${REFUND_AMOUNT.source}|(?=\s*(?:$|[.!?,;])|\s+(?:on|to|and|but)\b|\s+for\s+${ORDER_PREFIX}${ORDER_ID}))`;
+const REFUND_LABEL = String.raw`refund\s+(?:issued|processed|completed)\b(?:\s+for\s+${REFUND_AMOUNT.source}|:\s*${REFUND_AMOUNT.source}|(?=\s*(?:$|[.!?,;])|\s+(?:on|to|and|but)\b|\s+for\s+${ORDER_PREFIX}${ORDER_ID}))`;
 const REFUNDED_AMOUNT = String.raw`(?:you\s+)?(?:a\s+)?(?:full\s+|partial\s+)?${REFUND_AMOUNT.source}`;
 const REFUNDED_ORDER = String.raw`(?:(?:${REFUNDED_AMOUNT}\s+(?:on|for|to)\s+)?(?:your|the)\s+)?order\s+#?(?<orderId>${ORDER_ID})${ORDER_AMOUNT}`;
 const REFUND_ORDER_SUFFIX = String.raw`(?:\s+(?:on|for)\s+${ORDER_PREFIX}(?<orderId>${ORDER_ID})${ORDER_AMOUNT})?`;
@@ -75,7 +75,7 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "refund",
     regex: new RegExp(
-      String.raw`(?:(?<!\w)${REFUND_NOUN}\s+${COMPLETED}\s+${REFUND_VERB}(?:\s+for\s+${REFUND_AMOUNT.source})?|${REFUND_AMOUNT.source}\s+${COMPLETED}\s+refunded)${REFUND_MENTIONED_ORDER_SUFFIX}\b`,
+      String.raw`(?:(?<!\w)${REFUND_NOUN}\s+${COMPLETED}\s+(?:${REFUND_VERB}|completed)(?:\s+for\s+${REFUND_AMOUNT.source})?|${REFUND_AMOUNT.source}\s+${COMPLETED}\s+refunded)${REFUND_MENTIONED_ORDER_SUFFIX}\b`,
       "gi",
     ),
     passive: true,
