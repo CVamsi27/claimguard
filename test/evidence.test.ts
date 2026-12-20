@@ -633,3 +633,26 @@ test("a refund label with the order first still checks the amount", () => {
   assert.equal(check("Refund issued for order A-17 ($43).").allowed, false);
   assert.equal(check("Refund issued on A-17 for $43.").allowed, false);
 });
+
+test("active refunds naming an order require a receipt for that order and amount", () => {
+  const check = (text: string, orderId?: string, amountCents?: number) =>
+    guardAssistantReply(text, { orderId, toolCalls: [{ ...call, orderId, amountCents }] });
+  for (const text of [
+    "I refunded your order A-123 for $49.99.",
+    "We've refunded the order #a-123 ($49.99).",
+    "I refunded order A-123 for $49.99.",
+    "I refunded $49.99 for your order A-123.",
+    "I refunded you $49.99 on the order #A-123.",
+  ]) {
+    assert.equal(check(text, "A-999", 4999).allowed, false, text);
+    assert.equal(check(text, undefined, 4999).allowed, false, text);
+    assert.equal(check(text, "A-123", 5000).allowed, false, text);
+    assert.equal(check(text, "A-123").allowed, false, text);
+    assert.equal(check(text, "A-123", 4999).allowed, true, text);
+    assert.deepEqual(guardAssistantReply(text).findings.map(f => f.kind), ["phantom_action"], text);
+  }
+  assert.equal(check("I refunded you $49.99 on order #A-123.", "A-999", 4999).allowed, false);
+  assert.equal(check("I refunded your order A-123.", "A-999").allowed, false);
+  assert.equal(check("I refunded your order A-123.", "A-123").allowed, true);
+  assert.equal(guardAssistantReply("If I refunded order A-123, would that help?").allowed, true);
+});

@@ -42,6 +42,8 @@ const ORDER_PREFIX = /(?:order\s+)?#?/.source;
 const ORDER_ID = /[a-z]{1,8}-\d+\b/.source;
 const ORDER_AMOUNT = String.raw`(?:\s+for\s+${REFUND_AMOUNT.source}|\s*\(${REFUND_AMOUNT.source}\))?`;
 const REFUND_LABEL = String.raw`refund\s+issued\b(?:\s+for\s+${REFUND_AMOUNT.source}|:\s*${REFUND_AMOUNT.source}|(?=\s*(?:$|[.!?,;])|\s+(?:on|to|and|but)\b|\s+for\s+${ORDER_PREFIX}${ORDER_ID}))`;
+const REFUNDED_AMOUNT = String.raw`(?:you\s+)?(?:a\s+)?(?:full\s+|partial\s+)?${REFUND_AMOUNT.source}`;
+const REFUNDED_ORDER = String.raw`(?:(?:${REFUNDED_AMOUNT}\s+(?:on|for|to)\s+)?(?:your|the)\s+)?order\s+#?(?<orderId>${ORDER_ID})${ORDER_AMOUNT}`;
 const REFUND_ORDER_SUFFIX = String.raw`(?:\s+(?:on|for)\s+${ORDER_PREFIX}(?<orderId>${ORDER_ID})${ORDER_AMOUNT})?`;
 const REFUND_MENTIONED_ORDER_SUFFIX = String.raw`(?:\s+(?:on|for)\s+${ORDER_PREFIX}(?<mentionedOrderId>${ORDER_ID}))?`;
 
@@ -65,7 +67,7 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
   {
     action: "refund",
     regex: new RegExp(
-      String.raw`\b(?:i|we)(?:'ve| have)?\s+refunded\s+(?:(?:your|the)\s+(?:full\s+|partial\s+)?(?:order|payment|charge|purchase|account|amount)|(?:you\s+)?(?:a\s+)?(?:full\s+|partial\s+)?${REFUND_AMOUNT.source}(?:\s+(?:to|for)\s+(?:your|the)\s+(?:card|account|order|payment))?)(?:\s+(?:of|for)\s+${REFUND_AMOUNT.source})?${REFUND_MENTIONED_ORDER_SUFFIX}`,
+      String.raw`\b(?:i|we)(?:'ve| have)?\s+refunded\s+(?:${REFUNDED_ORDER}|(?:your|the)\s+(?:full\s+|partial\s+)?(?:order|payment|charge|purchase|account|amount)|${REFUNDED_AMOUNT}(?:\s+(?:to|for)\s+(?:your|the)\s+(?:card|account|order|payment))?)(?:\s+(?:of|for)\s+${REFUND_AMOUNT.source})?${REFUND_MENTIONED_ORDER_SUFFIX}`,
       "gi",
     ),
     label: "claims a refund was processed/issued",
