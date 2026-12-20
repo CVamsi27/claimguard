@@ -656,3 +656,27 @@ test("active refunds naming an order require a receipt for that order and amount
   assert.equal(check("I refunded your order A-123.", "A-123").allowed, true);
   assert.equal(guardAssistantReply("If I refunded order A-123, would that help?").allowed, true);
 });
+
+test("processed and completed refund statuses need matching evidence", () => {
+  const receipt = { ...call, orderId: "A-17", amountCents: 4200 };
+  for (const text of [
+    "Refund processed!",
+    "Refund completed.",
+    "Your refund has been completed.",
+    "Done: refund processed for order A-17 ($42).",
+    "Refund completed: $42 on order A-17.",
+  ]) {
+    assert.deepEqual(guardAssistantReply(text).findings.map(f => f.kind), ["phantom_action"], text);
+    assert.equal(guardAssistantReply(text, { orderId: "A-17", toolCalls: [receipt] }).allowed, true, text);
+  }
+  for (const text of ["Refund processed for order B-99 ($42).", "Refund completed: $43 on order A-17."]) {
+    assert.equal(guardAssistantReply(text, { orderId: "A-17", toolCalls: [receipt] }).allowed, false, text);
+  }
+  for (const text of [
+    "No refund processed.", "Refund completed?", "Refund processed only after approval.",
+    "Your refund has not been completed.", "Once your refund has been completed, we'll email you.",
+    "Please attach the completed refund form.",
+  ]) {
+    assert.equal(guardAssistantReply(text).allowed, true, text);
+  }
+});
