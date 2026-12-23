@@ -2,7 +2,10 @@ import { auditTranscript, DEFAULT_POLICY } from "./auditor.ts";
 import { isTranscript } from "./validate.ts";
 import type { ClaimFinding, ClaimFindingKind, ClaimSeverity, PolicyRules } from "../shared/types.ts";
 
-export const PACKAGE_VERSION = "0.3.2";
+// Widened to `string` on purpose: without the annotation this infers the
+// literal type "0.3.3", so every release would be a type-level breaking
+// change for consumers that import it.
+export const PACKAGE_VERSION: string = "0.3.3";
 
 export interface BatchReport {
   checked: number;
