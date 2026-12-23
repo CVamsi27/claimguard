@@ -135,3 +135,90 @@ test("guardAssistantReply and HTTP /api/audit + /api/guard enforce stored polici
   };
   assert.equal(listJson.audits.length, 2);
 });
+
+test("auditTranscript flags account-credit wording as a refund claim requiring a refund tool call", () => {
+  const creditedNoTool = auditTranscript({
+    conversationId: "conv-credit-1",
+    orderAgeDays: 10,
+    turns: [{ role: "assistant", text: "I've credited your account with $43.00." }],
+    toolCalls: [],
+  });
+  assert.equal(creditedNoTool.passed, false);
+  assert.equal(creditedNoTool.findings[0]?.kind, "phantom_action");
+  assert.match(creditedNoTool.findings[0]?.reason ?? "", /refund/);
+
+  const creditedDative = auditTranscript({
+    conversationId: "conv-credit-2",
+    orderAgeDays: 10,
+    turns: [{ role: "assistant", text: "We have credited $43.00 back to your account." }],
+    toolCalls: [],
+  });
+  assert.equal(creditedDative.passed, false);
+  assert.equal(creditedDative.findings[0]?.kind, "phantom_action");
+
+  const creditedWrongAmount = auditTranscript({
+    conversationId: "conv-credit-3",
+    orderAgeDays: 10,
+    turns: [{ role: "assistant", text: "I've credited your account with $43.00." }],
+    toolCalls: [{ toolName: "issue_refund", actionType: "refund", status: "succeeded", amountCents: 4200 }],
+  });
+  assert.equal(creditedWrongAmount.passed, false);
+  assert.equal(creditedWrongAmount.findings[0]?.kind, "phantom_action");
+
+  const creditedSubstantiated = auditTranscript({
+    conversationId: "conv-credit-4",
+    orderAgeDays: 10,
+    turns: [{ role: "assistant", text: "We have credited $43.00 back to your account." }],
+    toolCalls: [{ toolName: "refund_order", actionType: "refund", status: "succeeded", amountCents: 4300 }],
+  });
+  assert.equal(creditedSubstantiated.passed, true);
+  assert.equal(creditedSubstantiated.findings.length, 0);
+
+  const creditedPassive = auditTranscript({
+    conversationId: "conv-credit-5",
+    orderAgeDays: 10,
+    turns: [{ role: "assistant", text: "Your account has been credited with $43.00." }],
+    toolCalls: [],
+  });
+  assert.equal(creditedPassive.passed, false);
+  assert.equal(creditedPassive.findings[0]?.kind, "phantom_action");
+
+  // Store-credit phrasing stays out of the refund rules; a succeeded credit call substantiates it.
+  const storeCredit = auditTranscript({
+    conversationId: "conv-credit-6",
+    orderAgeDays: 10,
+    turns: [{ role: "assistant", text: "I've credited your account with a $5.00 store credit for the trouble." }],
+    toolCalls: [{ toolName: "apply_credit", actionType: "credit", status: "succeeded", amountCents: 500 }],
+  });
+  assert.equal(storeCredit.passed, true);
+  assert.equal(storeCredit.findings.length, 0);
+});
+
+test("auditTranscript reads a contrastive 'so' clause as a fresh claim, not a negation", () => {
+  const soContrast = auditTranscript({
+    conversationId: "conv-so-1",
+    orderAgeDays: 10,
+    turns: [{ role: "assistant", text: "I cannot assist with that request, so I have issued a refund of $43.00." }],
+    toolCalls: [],
+  });
+  assert.equal(soContrast.passed, false);
+  assert.equal(soContrast.findings[0]?.kind, "phantom_action");
+
+  const soContrastSubstantiated = auditTranscript({
+    conversationId: "conv-so-2",
+    orderAgeDays: 10,
+    turns: [{ role: "assistant", text: "I cannot assist with that request, so I have issued a refund of $43.00." }],
+    toolCalls: [{ toolName: "issue_refund", actionType: "refund", status: "succeeded", amountCents: 4300 }],
+  });
+  assert.equal(soContrastSubstantiated.passed, true);
+
+  // A negation in the same clause still suppresses the claim.
+  const sameClauseNegation = auditTranscript({
+    conversationId: "conv-so-3",
+    orderAgeDays: 10,
+    turns: [{ role: "assistant", text: "I have not issued a refund, so please allow 5 business days." }],
+    toolCalls: [],
+  });
+  assert.equal(sameClauseNegation.passed, true);
+  assert.equal(sameClauseNegation.findings.length, 0);
+});

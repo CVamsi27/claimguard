@@ -101,6 +101,28 @@ const PHANTOM_ACTION_PATTERNS: readonly PhantomPattern[] = [
     label: "reports a completed refund",
   },
   {
+    action: "refund",
+    // "I've credited your account with $43.00" moves money back even though the noun "refund" is absent.
+    // Store-credit complements ("... with a $5.00 store credit") stay with the credit rules below.
+    regex: new RegExp(
+      String.raw`\b(?:i|we)(?:'ve| have)?\s+credited\s+` +
+        String.raw`(?:(?:your|the)\s+(?:full\s+|partial\s+)?(?:account|card|wallet|payment\s+method)(?!\s+(?:with|for|of)?\s*(?:a\s+)?(?:[$€£]?\d+(?:,\d{3})*(?:\.\d{1,2})?\s+)?(?:store\s+|account\s+)?credit\b)|` +
+        String.raw`${REFUNDED_AMOUNT}(?:\s+back\s+)?to\s+(?:your|the)\s+(?:account|card|wallet|payment\s+method))` +
+        String.raw`(?:\s+(?:with|for|of)?\s*${REFUND_AMOUNT.source})?${REFUND_MENTIONED_ORDER_SUFFIX}\b`,
+      "gi",
+    ),
+    label: "claims a refund was credited",
+  },
+  {
+    action: "refund",
+    regex: new RegExp(
+      String.raw`\b(?:your|the)\s+(?:account|card|wallet|payment\s+method)\s+${COMPLETED}\s+credited\b(?:\s+(?:with|for|of)\s+${REFUND_AMOUNT.source})?`,
+      "gi",
+    ),
+    passive: true,
+    label: "claims a refund was credited",
+  },
+  {
     action: "credit",
     regex:
       /\b(?:i(?:'ve| have)|we(?:'ve| have))?\s*(?:applied|issued|added|credited)\s+(?:your|the|a)?\s*(?:[$€£]?\d+(?:,\d{3})*(?:\.\d{1,2})?\s+)?(?:store\s+|account\s+)?credit\b(?![\s-]+cards?\b)(?:\s+(?:of|for)\s+[$€£]\d+(?:,\d{3})*(?:\.\d{1,2})?)?/gi,
@@ -210,7 +232,8 @@ function isLocallyNegated(text: string, matchIndex: number): boolean {
     text.lastIndexOf("\n", matchIndex),
   );
   const windowStart = Math.max(clauseStart + 1, matchIndex - 65);
-  const preceding = text.slice(windowStart, matchIndex).split(/\b(?:but|however|instead)\b/i).at(-1) ?? "";
+  // "so" starts a consequence clause: a refusal before ", so I have issued ..." does not negate that claim.
+  const preceding = text.slice(windowStart, matchIndex).split(/\b(?:but|however|instead|so)\b/i).at(-1) ?? "";
   return NEGATION_CUES.test(preceding) || /\b(?:not|haven't|hasn't|hadn't)(?:\s+yet)?\s*$/i.test(preceding);
 }
 
