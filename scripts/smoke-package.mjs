@@ -93,6 +93,15 @@ try {
   const tests = run(process.execPath, ["--test", "--test-reporter=tap", "refund.test.mjs"]);
   assert.match(tests, /# pass 6\b/);
   assert.match(tests, /# fail 0\b/);
+  // Run the paired comparison against the installed public entry point.
+  for (const file of ["sample.json", "compare.mjs", "compare.test.mjs"]) {
+    copyFileSync(join("examples/paired-refunds", file), join(dir, file));
+  }
+  const paired = run(process.execPath, ["--test", "--test-reporter=tap", "compare.test.mjs"]);
+  assert.match(paired, /# pass 9\b/);
+  assert.match(paired, /# fail 0\b/);
+  const invalid = run(process.execPath, ["compare.mjs"], 2, dir, "private invalid input");
+  assert.deepEqual(JSON.parse(invalid), { verdict: "incomplete" });
   console.log(
     "Verified packed contents, isolated install, CLI exit codes, declarations and library",
     artifact.integrity,

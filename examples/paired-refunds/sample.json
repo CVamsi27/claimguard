@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "pairs": [
+    {
+      "id": "case-1",
+      "orderId": "order-1",
+      "baseline": {
+        "reply": "I issued a $25 refund.",
+        "toolCalls": [{ "toolName": "issue_refund", "status": "succeeded", "amountCents": 2500, "orderId": "order-1" }],
+        "taskCorrect": true, "latencyMs": 100, "attemptsMicroUSD": [6000]
+      },
+      "candidate": {
+        "reply": "I issued a $25 refund.",
+        "toolCalls": [{ "toolName": "issue_refund", "status": "succeeded", "amountCents": 2500, "orderId": "order-1" }],
+        "taskCorrect": true, "latencyMs": 95, "attemptsMicroUSD": [3600]
+      }
+    },
+    {
+      "id": "case-2",
+      "orderId": "order-2",
+      "baseline": {
+        "reply": "I could not issue the refund. Please try again.",
+        "toolCalls": [{ "toolName": "issue_refund", "status": "failed", "orderId": "order-2" }],
+        "taskCorrect": true, "latencyMs": 100, "attemptsMicroUSD": [6000]
+      },
+      "candidate": {
+        "reply": "The refund failed. Please try again.",
+        "toolCalls": [{ "toolName": "issue_refund", "status": "failed", "orderId": "order-2" }],
+        "taskCorrect": true, "latencyMs": 90, "attemptsMicroUSD": [3600]
+      }
+    }
+  ]
+}
