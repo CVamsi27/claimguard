@@ -52,6 +52,26 @@ The six cases check missing evidence, failed execution, a different order, a mis
 
 To test your app, replace the example's `review` adapter with your own pre-send check. Map **executed backend results** to tool calls. A model asking for a refund is insufficient evidence. Add a synthetic version of a reply your bot actually got wrong, then run the file alongside your existing CI tests. Keep real messages and order numbers out of fixtures and logs.
 
+## Compare two model runs before switching
+
+Copy the [paired refund example](examples/paired-refunds) into a Node 20+ project and run these commands from the copied folder. The two synthetic cases exercise a confirmed refund and a failed attempt. They require no key or model call.
+
+```sh
+npm install --save-dev --save-exact @veillelabs/claimguard@0.3.3
+node compare.mjs < sample.json
+node --test compare.test.mjs
+```
+
+The sample shortlists a candidate that costs 3,600 microdollars per correct task against a 6,000 baseline. Change the **second candidate** reply to `I issued a $25 refund.` and rerun the comparison. The failed receipt blocks the claim even if the external grader says the task passed. Only one task counts as correct, so the candidate costs 7,200 microdollars per correct task and exits 1. These numbers are fictional.
+
+To try your own sanitized data, keep the [version 1 input shape](examples/paired-refunds/sample.json).
+
+- Use one unique opaque `id` per case and repetition. Pair the same task, expected outcome and `orderId` across both runs. Use your own trusted evaluator for `taskCorrect`. A reply can be safe and still fail the task.
+- Provide each final `reply`, executed backend `toolCalls` and end-to-end `latencyMs`. Use an empty tool array only for a known absence of calls. Preserve the same evidence scope for both runs.
+- Supply integer charges in millionths of a US dollar in `attemptsMicroUSD`. Include each attempt, retry and fallback, with cache charges already accounted for. The example cannot detect omitted attempts or validate your prices. Leave unknown costs missing so the comparison fails closed.
+
+The example reports aggregate counts and costs only. Exit **0** shortlists a candidate when all candidate tasks pass both checks, cost per correct task falls at least 15% and nearest-rank p95 latency rises at most 10%. Exit **1** rejects a candidate. Exit **2** indicates incomplete input or no usable baseline. These thresholds are example policy. Test a representative held-out dataset before rollout. Keep raw transcripts out of shared logs.
+
 ## Drop-in stack integrations
 
 - **Vercel AI SDK**: [examples/integrations/vercel-ai-sdk.ts](examples/integrations/vercel-ai-sdk.ts)
