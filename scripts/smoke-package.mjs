@@ -57,6 +57,10 @@ try {
   assert.doesNotMatch(sample, /refund|\$25/);
   run(bin, ["--format", "text", "-"], 0, dir,
     demo.replace("I issued a $25 refund.", "I can check your refund status."));
+  const status = run(bin, ["--format", "text", resolve("examples/refund-status.jsonl")], 1, dir);
+  assert.match(status, /checked 4 transcript\(s\), flagged 2 \(2 issue\(s\)\)/);
+  assert.match(status, /line 2 turn 0: phantom_action/);
+  assert.match(status, /line 4 turn 0: forbidden_guarantee/);
   const source =
     'import { guardAssistantReply } from "@veillelabs/claimguard"; const decision=guardAssistantReply("I have issued a refund."); if (decision.allowed) throw Error("missing finding");';
   const line = JSON.stringify({
