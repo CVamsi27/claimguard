@@ -15,7 +15,7 @@ type OutputFormat = "json" | "text" | "sarif";
 
 const VALID_FORMATS = new Set<OutputFormat>(["json", "text", "sarif"]);
 const usage =
-  "Usage: claimguard [--policy rules.json] [--format json|text|sarif] [--version] <transcripts.jsonl | ->";
+  "Usage: claimguard [--policy rules.json] [--format json|text|sarif] [--expect-count N] [--version] <transcripts.jsonl | ->";
 
 function safeSarifUri(target: string): string {
   if (target === "-") return "stdin.jsonl";
@@ -27,12 +27,22 @@ function safeSarifUri(target: string): string {
 }
 
 function parseArgs(argv: string[]) {
+  let expectedCount: number | undefined;
   let policyFile: string | undefined;
   let format: OutputFormat | undefined;
   const positional: string[] = [];
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
+    if (arg === "--expect-count" || arg.startsWith("--expect-count=")) {
+      const value = arg.includes("=") ? arg.slice("--expect-count=".length) : argv[++i];
+      if (expectedCount !== undefined || !value || !/^[1-9]\d*$/.test(value) ||
+          !Number.isSafeInteger(Number(value))) {
+        throw new BatchInputError("Provide --expect-count once with a positive integer.");
+      }
+      expectedCount = Number(value);
+      continue;
+    }
     if (arg === "--policy" || arg.startsWith("--policy=")) {
       if (policyFile !== undefined) throw new BatchInputError(usage);
       const value = arg.includes("=") ? arg.slice(9) : argv[++i];
@@ -62,6 +72,7 @@ function parseArgs(argv: string[]) {
   return {
     target: positional[0]!,
     policyFile,
+    expectedCount,
     format: format ?? "json",
   };
 }
@@ -94,6 +105,9 @@ async function main(args: string[]) {
   const lines = createInterface({ input, crlfDelay: Infinity });
   try {
     const result = await auditJsonLines(lines, policy);
+    if (parsed.expectedCount !== undefined && parsed.expectedCount !== result.checked) {
+      throw new BatchInputError(`Expected ${parsed.expectedCount} transcripts, checked ${result.checked}.`);
+    }
     if (parsed.format === "text") {
       console.log(formatBatchText(result));
     } else if (parsed.format === "sarif") {
