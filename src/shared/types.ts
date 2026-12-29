@@ -22,6 +22,8 @@ export interface PolicyRules {
 }
 
 export interface EvidenceScope {
+  /** Opaque backend identifier for one logical action across retries. */
+  operationId?: string;
   orderId?: string;
   turnIndex?: number;
   timestamp?: string;

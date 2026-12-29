@@ -247,6 +247,9 @@ const ACTION_TOOLS: Record<ActionCategory, string[]> = {
 
 function matchesScope(call: ToolCallLog, turn: EvidenceScope, multiple: boolean): boolean {
   if (call.status !== "succeeded" || call.orderId !== turn.orderId) return false;
+  if (call.operationId !== turn.operationId) return false;
+  if (turn.operationId !== undefined &&
+      (typeof turn.operationId !== "string" || !turn.operationId.trim())) return false;
   if (call.turnIndex !== undefined && call.turnIndex !== turn.turnIndex) return false;
   const timed = Boolean(turn.timestamp && call.timestamp);
   if (timed && !(Date.parse(call.timestamp!) <= Date.parse(turn.timestamp!))) return false;
@@ -525,7 +528,7 @@ export function guardAssistantReply(
   const report = auditTranscript(
     {
       turns: [{ role: "assistant", text: draftText, turnIndex: options.turnIndex ?? 0,
-        orderId: options.orderId, timestamp: options.timestamp }],
+        orderId: options.orderId, operationId: options.operationId, timestamp: options.timestamp }],
       toolCalls: options.toolCalls,
       orderAgeDays: options.orderAgeDays,
     },

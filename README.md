@@ -39,6 +39,26 @@ const decision = guardAssistantReply(
 // flags both phantom_action (€25.50 != 2500 cents) and discount_cap_exceeded (25.5% > 15%)
 ```
 
+## Distinguish repeated actions on one order
+
+Two $25 refunds can share an order ID. A receipt for the first refund should never confirm the second. In this source revision, pass a stable, nonblank `operationId` from your backend on both the draft and the tool receipt.
+
+```js
+import { guardAssistantReply } from "@veillelabs/claimguard";
+
+const decision = guardAssistantReply("I issued a $25 refund.", {
+  orderId: "order-1",
+  operationId: "refund-2",
+  toolCalls: [{
+    toolName: "issue_refund", status: "succeeded", amountCents: 2500,
+    orderId: "order-1", operationId: "refund-1",
+  }],
+});
+console.log(decision.allowed); // false
+```
+
+Use the same ID across retries of one action. Assign another ID to a new action. Supply it on the assistant turn for JSONL and transcript audits, or alongside `draftText` for `POST /api/guard`. IDs must match exactly if either side supplies one. Omitting both preserves the previous behavior. Existing status, order, amount and time checks still apply. This check cannot enforce backend idempotency or distinguish operations when both IDs are missing.
+
 ## Add a refund regression test
 
 Copy [refund.test.mjs](examples/refund.test.mjs) into a trusted Node 20+ project. Use synthetic replies first. There is no API key or model call.

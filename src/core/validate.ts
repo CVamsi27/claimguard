@@ -9,6 +9,8 @@ function nonnegative(value: unknown): value is number {
 }
 
 function validScope(row: Record<string, unknown>) {
+  if (row.operationId !== undefined &&
+      (typeof row.operationId !== "string" || !row.operationId.trim())) return false;
   if (row.orderId !== undefined && (typeof row.orderId !== "string" || !row.orderId.trim()))
     return false;
   if (row.turnIndex !== undefined && !nonnegative(row.turnIndex)) return false;
