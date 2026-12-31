@@ -1,6 +1,10 @@
 # ClaimGuard release checklist
 
-## Verification (v0.3.2 · 2026-12-20)
+## Package verification for v0.4.0
+
+Use the checks below to verify the CLI and library. The new `operationId` field scopes evidence to one operation. Run the repeated-refund example and confirm that the earlier receipt cannot support a later claim. For batch input, check `--expect-count` against a complete file and one with a missing record. The service and browser checks below record the earlier deployment review.
+
+## Previous verification (v0.3.2 · 2026-12-20)
 
 Run from a clean checkout with Node 24 or 26 and npm. The verification command stops at the first failed gate. Rerun after changing code or the lockfile.
 

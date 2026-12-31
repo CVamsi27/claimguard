@@ -3,9 +3,9 @@ import { isTranscript } from "./validate.ts";
 import type { ClaimFinding, ClaimFindingKind, ClaimSeverity, PolicyRules } from "../shared/types.ts";
 
 // Widened to `string` on purpose: without the annotation this infers the
-// literal type "0.3.3", so every release would be a type-level breaking
+// literal type "0.4.0", so every release would be a type-level breaking
 // change for consumers that import it.
-export const PACKAGE_VERSION: string = "0.3.3";
+export const PACKAGE_VERSION: string = "0.4.0";
 
 export interface BatchReport {
   checked: number;
