@@ -104,6 +104,8 @@ npm run dev
 
 ## Offline batch check
 
+For CI runs with a known evaluation set, `node src/cli.ts --expect-count 250 replies.jsonl` checks for missing or extra transcripts. Blank lines do not count. A mismatch exits 2 with only the counts on stderr and no partial report. Use a separate manifest to check transcript identities.
+
 Use **Node >=20** for the installed `@veillelabs/claimguard` CLI and library (`>=24` when running the optional SQLite audit console or executing `.ts` source files directly). Run `node src/cli.ts examples/replies.jsonl` or pipe JSON Lines to `node src/cli.ts -`. Pass `--format json|text|sarif` (default `json`) for redacted JSON, human-readable summaries, or SARIF 2.1.0 alerts. The example flags line 2 because the refund belongs to another order. The CLI uses the built-in policy, reads one transcript per nonblank line and outputs counts, line numbers, turn indexes, finding kinds and severities. It never saves the transcript. Exit codes are 0 for clean, 1 for findings and 2 for invalid or unreadable input.
 
 `npm pack` builds an ESM package with type declarations, the `claimguard` command and no runtime dependencies. Install via `npm install @veillelabs/claimguard` (or run `npx @veillelabs/claimguard --version`), and import from `@veillelabs/claimguard` for custom policies.
