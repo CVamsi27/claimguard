@@ -75,6 +75,7 @@ export function createApp(config: AppConfig): Hono {
         {
           role: "assistant",
           text: body.draftText,
+          operationId: body.operationId,
           orderId,
           turnIndex,
           timestamp,
