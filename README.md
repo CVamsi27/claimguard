@@ -6,24 +6,45 @@
 ![Node >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
-MIT-licensed deterministic policy & phantom-action guardrail for AI support and voice bots, with a zero-dependency npm library (`guardAssistantReply`, `auditTranscript`), streaming CLI, and local audit console.
-
-**Try it in your browser (zero backend, zero telemetry):** [Live ClaimGuard Playground](https://cvamsi27.github.io/claimguard/)
+Check whether a support bot's claims match its tool receipts and your policy before sending a reply. ClaimGuard runs locally as a CLI or a zero-dependency JavaScript library.
 
 ## Try it without a checkout
 
-Use Node 20 or newer and a POSIX shell. This synthetic transcript claims a refund without a successful tool call.
+With Node 20 or newer and a POSIX shell, paste this synthetic pair. The same successful refund backs both replies, but the second reply names a different order. npm downloads the CLI. No credentials, customer data or model calls are needed.
 
 ```sh
-printf '%s\n' '{"turns":[{"role":"assistant","text":"I issued a $25 refund."}]}' | npx @veillelabs/claimguard --format text -
+npx --yes --ignore-scripts @veillelabs/claimguard@0.4.0 --expect-count 2 --format text - <<'JSONL'
+{"turns":[{"role":"assistant","text":"Refund issued.","orderId":"A-17"}],"toolCalls":[{"toolName":"issue_refund","status":"succeeded","orderId":"A-17","amountCents":4200}]}
+{"turns":[{"role":"assistant","text":"Refund issued.","orderId":"A-18"}],"toolCalls":[{"toolName":"issue_refund","status":"succeeded","orderId":"A-17","amountCents":4200}]}
+JSONL
 ```
 
 ```text
-ClaimGuard report: checked 1 transcript(s), flagged 1 (1 issue(s))
-[CRITICAL] line 1 turn 0: phantom_action
+ClaimGuard report: checked 2 transcript(s), flagged 1 (1 issue(s))
+[CRITICAL] line 2 turn 0: phantom_action
 ```
 
-**Exit 1 is expected** because the claim lacks evidence. Replace the message with `I can check your refund status.` to get exit 0. The text report omits the original message. Use `-` for stdin or pass the path to your own JSONL file. The `examples/` directory used below is part of the source checkout.
+**Exit 1 is expected.** Change the second reply's `A-18` to `A-17` and rerun for exit 0. Dropping a row exits 2 because the batch is incomplete. The test relies on the structured order ID you supply. [Try the browser playground](https://cvamsi27.github.io/claimguard/) if you prefer.
+
+## Run again when the verifier changes
+
+Save just the two JSON lines as `replies.jsonl` in your npm project. Install once and add the entry below to the existing `scripts` object in `package.json`.
+
+```sh
+npm install --save-dev --save-exact --ignore-scripts @veillelabs/claimguard@0.4.0
+```
+
+```json
+"check:replies": "claimguard --expect-count 2 --format text replies.jsonl"
+```
+
+Run `npm run check:replies` with two synthetic examples from your flow after each change. Adjust `--expect-count` if the fixture size changes. For a required CI check, use only cases that should pass or [assert both allowed and blocked outcomes](#add-a-refund-regression-test).
+
+If you came from an issue, a reply there with the version, change and result helps us improve this check. Leave out customer data, identifiers and logs.
+
+## Check one reply in your application
+
+Install `@veillelabs/claimguard` as a runtime dependency if you import it in production. Later examples using `examples/` assume a source checkout.
 
 ```ts
 import { guardAssistantReply } from "@veillelabs/claimguard";

@@ -48,9 +48,31 @@ try {
   assert.equal(run(bin, ["--version"]).trim(), "claimguard " + artifact.version);
   const readme = readFileSync(join(dir, "node_modules/@veillelabs/claimguard/README.md"), "utf8");
   const demo = '{"turns":[{"role":"assistant","text":"I issued a $25 refund."}]}';
-  const command = `printf '%s\\n' '${demo}' | npx @veillelabs/claimguard --format text -`;
-  assert.equal(readme.match(/^.*\bnpx .+$/m)?.[0], command);
-  assert.ok(run(bin, ["--help"]).includes(command.replace("npx @veillelabs/", "")));
+  const command = `npx --yes --ignore-scripts @veillelabs/claimguard@${artifact.version} --expect-count 2 --format text -`;
+  const [first, block] = readme.split(" <<'JSONL'\n");
+  assert.equal(first.match(/^npx .+$/m)?.[0], command);
+  const fixture = block.split("\nJSONL\n")[0];
+  const rows = fixture.trim().split("\n");
+  assert.equal(rows.length, 2);
+  const args = ["--expect-count", "2", "--format", "text", "-"];
+  const pair = run(bin, args, 1, dir, fixture);
+  assert.match(pair, /checked 2 transcript.*flagged 1/);
+  assert.match(pair, /line 2 turn 0: phantom_action/);
+  assert.doesNotMatch(pair, /A-17|A-18|Refund issued/);
+  run(bin, args, 2, dir, rows[0]);
+  const task = "claimguard --expect-count 2 --format text replies.jsonl";
+  assert.ok(readme.includes(`"check:replies": "${task}"`));
+  const project = join(dir, "package.json");
+  writeFileSync(project, JSON.stringify({
+    ...JSON.parse(readFileSync(project, "utf8")),
+    scripts: { "check:replies": task },
+  }));
+  const replies = join(dir, "replies.jsonl");
+  writeFileSync(replies, fixture);
+  assert.match(run("npm", ["run", "check:replies"], 1), /line 2 turn 0: phantom_action/);
+  writeFileSync(replies, fixture.replace("A-18", "A-17"));
+  assert.match(run("npm", ["run", "check:replies"]), /flagged 0/);
+  assert.ok(run(bin, ["--help"]).includes(`printf '%s\\n' '${demo}' | claimguard --format text -`));
   const sample = run(bin, ["--format", "text", "-"], 1, dir, demo + "\n");
   assert.match(sample, /checked 1 transcript\(s\), flagged 1/);
   assert.match(sample, /line 1 turn 0: phantom_action/);
