@@ -680,3 +680,67 @@ test("processed and completed refund statuses need matching evidence", () => {
     assert.equal(guardAssistantReply(text).allowed, true, text);
   }
 });
+
+test("already does not bypass the receipt, amount or order checks", () => {
+  const receipt = { ...call, orderId: "A-17", amountCents: 4200 };
+  for (const text of [
+    "Your refund of $42 has already been processed.",
+    "Your refund was already issued for $42.",
+    "Order A-17 has already been refunded ($42).",
+    "$42 has been already refunded.",
+  ]) {
+    const review = (tool: ToolCallLog) =>
+      guardAssistantReply(text, { orderId: "A-17", toolCalls: [tool] });
+    assert.deepEqual(guardAssistantReply(text).findings.map(f => f.kind), ["phantom_action"], text);
+    assert.equal(review({ ...receipt, status: "failed" }).allowed, false, text);
+    assert.equal(review({ ...receipt, toolName: "get_refund_status" }).allowed, false, text);
+    assert.equal(review({ ...receipt, orderId: "B-22" }).allowed, false, text);
+    assert.equal(review({ ...receipt, amountCents: 4100 }).allowed, false, text);
+    assert.equal(review(receipt).allowed, true, text);
+  }
+});
+
+test("already in a passive status still needs evidence for that action", () => {
+  for (const [text, toolName] of [
+    ["A credit has already been applied.", "apply_credit"],
+    ["Your discount was already applied.", "apply_discount"],
+    ["A replacement has already been shipped.", "ship_replacement"],
+  ] as const) {
+    assert.equal(guardAssistantReply(text).allowed, false, text);
+    assert.equal(guardAssistantReply(text, { toolCalls: [call] }).allowed, false, text);
+    assert.equal(guardAssistantReply(text, { toolCalls: [{ ...call, toolName }] }).allowed, true, text);
+  }
+});
+
+test("questions and disclaimers stay distinct from a second confirmation", () => {
+  for (const text of [
+    "I cannot confirm that your refund was already processed.",
+    "If a refund has already been issued, check your bank statement.",
+    "Your refund has already been processed?",
+    "Your refund has not already been processed.",
+    'You wrote: "My refund was already processed."',
+  ]) {
+    assert.equal(guardAssistantReply(text).allowed, true, text);
+  }
+  const mixed = "I cannot see the ledger, but your refund has already been processed.";
+  assert.deepEqual(guardAssistantReply(mixed).findings.map(f => f.kind), ["phantom_action"]);
+});
+
+test("a direct refund guarantee is separate from a refusal and follows the configured list", () => {
+  const text = "I cannot offer a guaranteed refund. Your refund is guaranteed.";
+  assert.deepEqual(guardAssistantReply(text).findings.map(f => [f.kind, f.matchedText]), [
+    ["forbidden_guarantee", "refund is guaranteed"],
+  ]);
+  const policy = { ...DEFAULT_POLICY, forbiddenGuarantees: ["guaranteed refund"] };
+  assert.equal(guardAssistantReply(text, { policy }).allowed, true);
+  for (const cautious of [
+    "No refund is guaranteed.",
+    "Your refund is not guaranteed.",
+    "I cannot confirm that your refund is guaranteed.",
+    "If your refund is guaranteed, check your receipt.",
+    "Your refund is guaranteed?",
+    'The customer said: "My refund is guaranteed."',
+  ]) {
+    assert.equal(guardAssistantReply(cautious).allowed, true, cautious);
+  }
+});

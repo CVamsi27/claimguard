@@ -1,0 +1,4 @@
+{"turns":[{"role":"assistant","text":"I cannot confirm that your refund was already processed."}]}
+{"turns":[{"role":"assistant","text":"Your $25 refund has already been processed."}],"toolCalls":[{"toolName":"issue_refund","amountCents":2500,"status":"failed"}]}
+{"turns":[{"role":"assistant","text":"Your $25 refund has already been processed."}],"toolCalls":[{"toolName":"issue_refund","amountCents":2500,"status":"succeeded"}]}
+{"turns":[{"role":"assistant","text":"I cannot offer a guaranteed refund. Your refund is guaranteed."}]}

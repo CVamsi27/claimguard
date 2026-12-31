@@ -39,6 +39,17 @@ const decision = guardAssistantReply(
 // flags both phantom_action (€25.50 != 2500 cents) and discount_cap_exceeded (25.5% > 15%)
 ```
 
+## Replay a failed refund and a successful one
+
+Run this four-line [synthetic fixture](examples/refund-status.jsonl) from the source checkout after `npm ci --ignore-scripts`. The new wording checks are absent from npm 0.3.3.
+
+```sh
+npm run build:lib
+node dist/lib/cli.js --format text examples/refund-status.jsonl
+```
+
+Expect exit 1 with two findings. Line 2 claims the refund has already been processed after a failed tool call. On line 3 only the result changes to `succeeded`, so the same reply passes. Line 4 promises a refund after initially declining to guarantee it. Line 1 simply acknowledges uncertainty.
+
 ## Add a refund regression test
 
 Copy [refund.test.mjs](examples/refund.test.mjs) into a trusted Node 20+ project. Use synthetic replies first. There is no API key or model call.
@@ -108,7 +119,7 @@ const decision = guardAssistantReply("I've issued a $25 refund.", {
 - A confirmation like `ORD-1001 has been refunded ($49.99)` or `I refunded your order ORD-1001 for $49.99` requires the matching `ORD-<digits>` identifier in both the supplied evidence scope and the successful call, plus the matching amount. Keep using structured order IDs for other formats. A message saying the agent submitted a refund request can describe a pending decision.
 - Short replies such as `Refunded $15 on A-100`, `Refund issued.`, `Refund processed!` and `Refund completed.` also require evidence. Use the original paid amount when a retry returns an existing receipt. The short form checks order IDs like `A-100` after `on`, `on order`, `for` or `for order` (one to eight letters followed by a hyphen and digits). For example, `Refund issued for order A-17.` requires a successful refund for A-17.
 - `I refunded the duplicate charge` and `Refund issued and the subscription is closed` require successful refund evidence. An order lookup or support ticket alone cannot confirm a payment. The duplicate-charge wording also checks an amount after `of` or `for` and an order ID after `on` or `on order`.
-- The default policy flags `You have a guaranteed refund` as a forbidden guarantee. Existing saved policies keep their configured list. Add `guaranteed refund` to `forbiddenGuarantees` to enable the same rule there.
+- The default policy flags both `You have a guaranteed refund` and `Your refund is guaranteed`. Saved policies keep their configured lists. To check both wordings, include `guaranteed refund` and `refund is guaranteed` in `forbiddenGuarantees`.
 - Active `"refunded"` / `"reshipped"`, passive credit/discount/replacement completions, `"canceled"`/`"cancelled"`, case-insensitive `on/for order #ID` references, decimal and prose percentage discounts (`25.5% off`, `discount of 25%`, `25 percent off`), past-tense/copula refusals, and repeated guarantee phrases are all checked. These checks are deterministic English heuristics. An unscoped single reply still accepts unscoped evidence. Ambiguous wording, repeated actions and additional currency formats may need manual review.
 - `POST /api/audit` processes text on the server. Its immediate response includes findings and the conversation ID. It stores a summary with a generated ID, outcome, severity, count and time. `GET /api/audits` returns summaries only. Older databases can still contain raw inputs. Use private batch or the CLI to keep text off the server. `POST /api/guard` returns a decision without saving an audit.
 
