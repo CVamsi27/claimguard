@@ -98,6 +98,10 @@ try {
   run(bin, ["-"], 2, dir, "invalid");
   run(bin, ["-"], 0, dir, JSON.stringify({ turns: [{ role: "assistant", text: "hello" }] }));
   writeFileSync(join(dir, "consumer.mts"), source);
+  // Compile the same two files a consumer copies. Node 20 needs emitted JS.
+  for (const file of ["vercel-ai-sdk.ts", "vercel-ai-sdk.test.mjs"]) {
+    copyFileSync(join("examples/integrations", file), join(dir, file));
+  }
   run(process.execPath, [
     resolve("node_modules/typescript/bin/tsc"),
     "--strict",
@@ -105,16 +109,24 @@ try {
     "nodenext",
     "--target",
     "es2023",
+    "--allowJs",
+    "--rewriteRelativeImportExtensions",
+    "--outDir",
+    "compiled",
     "consumer.mts",
+    "vercel-ai-sdk.ts",
+    "vercel-ai-sdk.test.mjs",
   ]);
-  run(process.execPath, ["consumer.mjs"]);
+  run(process.execPath, ["compiled/consumer.mjs"]);
   // Check the exact file a developer copies, from outside the source tree.
   const example = "examples/refund.test.mjs";
   assert.ok(existsSync(example), "Missing copyable refund regression test");
   copyFileSync(example, join(dir, "refund.test.mjs"));
-  const tests = run(process.execPath, ["--test", "--test-reporter=tap", "refund.test.mjs"]);
-  assert.match(tests, /# pass 6\b/);
-  assert.match(tests, /# fail 0\b/);
+  for (const [file, count] of [["refund.test.mjs", 6], ["compiled/vercel-ai-sdk.test.mjs", 11]]) {
+    const tests = run(process.execPath, ["--test", "--test-reporter=tap", file]);
+    assert.match(tests, new RegExp("# pass " + count + "\\b"));
+    assert.match(tests, /# fail 0\b/);
+  }
   console.log(
     "Verified packed contents, isolated install, CLI exit codes, declarations and library",
     artifact.integrity,
