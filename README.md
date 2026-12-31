@@ -40,11 +40,13 @@ npm install --save-dev --save-exact --ignore-scripts @veillelabs/claimguard@0.4.
 
 Run `npm run check:replies` with two synthetic examples from your flow after each change. Adjust `--expect-count` if the fixture size changes. For a required CI check, use only cases that should pass or [assert both allowed and blocked outcomes](#add-a-refund-regression-test).
 
+Using the Vercel AI SDK? [Try a partial refund](#verify-a-full-refund-with-the-vercel-ai-sdk) to check what happens when the model asks for $42 and the backend refunds $19.
+
 If you came from an issue, a reply there with the version, change and result helps us improve this check. Leave out customer data, identifiers and logs.
 
 ## Check one reply in your application
 
-Install `@veillelabs/claimguard` as a runtime dependency if you import it in production. Later examples using `examples/` assume a source checkout.
+Install `@veillelabs/claimguard` as a runtime dependency if you import it in production. Copy the linked examples from GitHub or run them from a source checkout.
 
 ```ts
 import { guardAssistantReply } from "@veillelabs/claimguard";
@@ -95,9 +97,41 @@ To test your app, replace the example's `review` adapter with your own pre-send 
 
 ## Drop-in stack integrations
 
-- **Vercel AI SDK**: [examples/integrations/vercel-ai-sdk.ts](examples/integrations/vercel-ai-sdk.ts)
+- [Vercel AI SDK · verify a full refund](#verify-a-full-refund-with-the-vercel-ai-sdk)
 - **OpenAI / Anthropic tool loop**: [examples/integrations/openai-tool-guard.ts](examples/integrations/openai-tool-guard.ts)
 - **Voice AI webhooks (Vapi / Retell / LiveKit)**: [examples/integrations/voice-webhook-audit.ts](examples/integrations/voice-webhook-audit.ts)
+
+### Verify a full refund with the Vercel AI SDK
+
+Suppose your backend approved a $42 refund but settled only $19. This example holds both “Refund issued for $42” and “Refund issued.” It can still send “I can check your refund status.” The example checks the full approved amount even when the draft omits it. ClaimGuard alone cannot infer that amount.
+
+Copy [vercel-ai-sdk.ts](examples/integrations/vercel-ai-sdk.ts) and [vercel-ai-sdk.test.mjs](examples/integrations/vercel-ai-sdk.test.mjs) side by side in a Node 24+ ESM project. The 11 tests use synthetic tool results and need no SDK installation, API key or model call.
+
+```sh
+npm install --save-exact --ignore-scripts @veillelabs/claimguard@0.4.0
+node --test vercel-ai-sdk.test.mjs
+```
+
+For a real reply, pass all [`generateText` steps](https://ai-sdk.dev/docs/reference/ai-sdk-core/generate-text) so a receipt from an earlier step is available. Read the approved operation from your server. Keep its ID stable across retries and change it for each new refund.
+
+```ts
+import { guardVercelSupportReply } from "./vercel-ai-sdk.ts";
+
+const approved = { id: "A-17", ageDays: 2, operationId: "refund-2", approvedAmountCents: 4200 };
+const check = guardVercelSupportReply(result.text, result.steps, approved);
+const reply = check.blocked ? check.fallbackText : check.text;
+```
+
+This example handles one USD refund through a local `issue_refund` tool. Map its final output from the refund service to this application-specific shape. Never copy the requested amount or IDs from model arguments into a receipt.
+
+```json
+{
+  "ok": true,
+  "receipt": { "status": "succeeded", "orderId": "A-17", "operationId": "refund-2", "amountCents": 4200 }
+}
+```
+
+A successful request without a matching receipt is insufficient. If you support partial refunds, multiple currencies or other actions, adapt the checks and add tests for those cases before use.
 
 ## What it detects
 
